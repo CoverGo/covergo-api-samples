@@ -1,0 +1,8 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Generated client for Gateway V2, the supergraph that serves opportunities, offers and payments.
+       Strawberry Shake generates the C# into obj/ at build time from schema.graphql and the operations
+       under Queries/ and Mutations/; the generated code is never edited or committed. -->
+  <ItemGroup>
+    <PackageReference Include="StrawberryShake.Server" />
+  </ItemGroup>
+</Project>

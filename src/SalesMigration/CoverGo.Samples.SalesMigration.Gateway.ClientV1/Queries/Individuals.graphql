@@ -1,0 +1,5 @@
+query Individuals($limit: Int!) {
+  individuals(limit: $limit) {
+    totalCount
+  }
+}

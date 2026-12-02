@@ -1,0 +1,13 @@
+{
+  "schema": "schema.graphql",
+  "documents": "**/*.graphql",
+  "extensions": {
+    "strawberryShake": {
+      "name": "GatewayClientV2",
+      "namespace": "CoverGo.Samples.SalesMigration.Gateway.ClientV2",
+      "url": "https://api-v2.example.invalid/graphql",
+      "dependencyInjection": true,
+      "transportProfiles": [ { "default": "Http", "name": "Default" } ]
+    }
+  }
+}
