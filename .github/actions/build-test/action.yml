@@ -1,0 +1,33 @@
+name: Build, lint and test
+description: >-
+  Build, lint and test through Nx. Given a base branch, only the projects the change touched and
+  their dependents run; without one, everything runs.
+
+inputs:
+  base:
+    description: Branch to compare against, e.g. main. Leave empty to run every project.
+    default: ""
+
+runs:
+  using: composite
+  steps:
+    # actions/checkout fetches only the pull request's merge commit, so there is no origin/<base>
+    # for nx affected to diff against until it is fetched here.
+    - name: Fetch the base branch
+      if: inputs.base != ''
+      shell: bash
+      env:
+        BASE: ${{ inputs.base }}
+      run: git fetch --no-tags origin "+refs/heads/${BASE}:refs/remotes/origin/${BASE}"
+
+    - name: Affected projects
+      if: inputs.base != ''
+      shell: bash
+      env:
+        BASE: ${{ inputs.base }}
+      run: npx nx affected -t build lint test --base="origin/${BASE}" --head=HEAD
+
+    - name: All projects
+      if: inputs.base == ''
+      shell: bash
+      run: npx nx run-many -t build lint test

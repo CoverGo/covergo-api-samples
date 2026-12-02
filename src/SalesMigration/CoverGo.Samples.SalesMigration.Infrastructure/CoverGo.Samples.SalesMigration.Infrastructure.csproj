@@ -1,0 +1,6 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Configuration, authentication and mapping onto the gateway clients. The only layer that knows CoverGo speaks GraphQL. -->
+  <ItemGroup>
+    <ProjectReference Include="..\CoverGo.Samples.SalesMigration.Application\CoverGo.Samples.SalesMigration.Application.csproj" />
+  </ItemGroup>
+</Project>

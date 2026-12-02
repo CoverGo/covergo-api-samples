@@ -1,0 +1,8 @@
+<Solution>
+  <Folder Name="/SalesMigration/" />
+  <Folder Name="/SalesMigration/src/">
+    <Project Path="src/SalesMigration/CoverGo.Samples.SalesMigration.Application/CoverGo.Samples.SalesMigration.Application.csproj" />
+    <Project Path="src/SalesMigration/CoverGo.Samples.SalesMigration.Domain/CoverGo.Samples.SalesMigration.Domain.csproj" />
+    <Project Path="src/SalesMigration/CoverGo.Samples.SalesMigration.Infrastructure/CoverGo.Samples.SalesMigration.Infrastructure.csproj" />
+  </Folder>
+</Solution>

@@ -447,8 +447,7 @@ node_modules/
 # Local configuration and secrets. This repository is public: nothing here may ever hold
 # a real credential. Real values come from `dotnet user-secrets` or the environment at
 # run time -- see the README.
-appsettings.Local.json
-appsettings.*.Local.json
+appsettings.*.json
 .env
 .env.*
 secrets.json

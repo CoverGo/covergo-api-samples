@@ -1,0 +1,6 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Use cases and the ports they call. Never references a gateway client. -->
+  <ItemGroup>
+    <ProjectReference Include="..\CoverGo.Samples.SalesMigration.Domain\CoverGo.Samples.SalesMigration.Domain.csproj" />
+  </ItemGroup>
+</Project>
