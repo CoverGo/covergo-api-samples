@@ -14,6 +14,6 @@
   },
   "devDependencies": {
     "@nx-dotnet/core": "3.0.2",
-    "nx": "22.7.12"
+    "nx": "24.1.0"
   }
 }
