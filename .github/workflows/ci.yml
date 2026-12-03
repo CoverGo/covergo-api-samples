@@ -1,0 +1,42 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+# A newer push to the same branch makes the run in flight redundant.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  ci:
+    name: Scan, build, lint and test
+    runs-on: ubuntu-latest
+    # Every step runs inside the .NET SDK image, so CI builds with the same toolchain on any runner.
+    container: mcr.microsoft.com/dotnet/sdk:10.0
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          # The full history: the secret scan reads every commit, and nx affected needs the merge base.
+          fetch-depth: 0
+
+      # Setup also marks the workspace as trusted, which git needs before the scan can read history.
+      - name: Setup
+        uses: ./.github/actions/setup
+
+      # Before the build, so a committed credential fails the run before anything is compiled.
+      - name: Secret scan
+        uses: ./.github/actions/secret-scan
+
+      # A pull request rebuilds only what it touched; a push to main rebuilds everything.
+      - name: Build, lint and test
+        uses: ./.github/actions/build-test
+        with:
+          base: ${{ github.base_ref }}

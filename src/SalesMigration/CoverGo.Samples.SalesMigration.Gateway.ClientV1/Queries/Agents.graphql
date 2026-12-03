@@ -1,0 +1,5 @@
+query Agents($take: Int!) {
+  agents(take: $take) {
+    totalCount
+  }
+}

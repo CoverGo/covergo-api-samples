@@ -1,0 +1,3 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The records a customer maps their own data onto, and the source interfaces they implement. No dependencies. -->
+</Project>

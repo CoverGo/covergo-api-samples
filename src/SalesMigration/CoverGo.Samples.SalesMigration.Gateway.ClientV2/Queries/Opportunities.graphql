@@ -1,0 +1,5 @@
+query Opportunities($take: Int!) {
+  opportunities(take: $take) {
+    totalCount
+  }
+}
