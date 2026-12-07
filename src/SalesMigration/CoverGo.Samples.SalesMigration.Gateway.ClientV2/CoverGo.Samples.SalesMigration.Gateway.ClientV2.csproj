@@ -3,6 +3,7 @@
        Strawberry Shake generates the C# into obj/ at build time from schema.graphql and the operations
        under Queries/ and Mutations/; the generated code is never edited or committed. -->
   <ItemGroup>
+    <PackageReference Include="Microsoft.Extensions.Http" VersionOverride="11.0.0" />
     <PackageReference Include="StrawberryShake.Server" />
   </ItemGroup>
 </Project>
