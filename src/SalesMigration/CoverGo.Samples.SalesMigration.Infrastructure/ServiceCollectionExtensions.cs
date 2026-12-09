@@ -1,4 +1,8 @@
+using CoverGo.Samples.SalesMigration.Application;
+using CoverGo.Samples.SalesMigration.Application.Individuals;
+using CoverGo.Samples.SalesMigration.Domain.Individuals;
 using CoverGo.Samples.SalesMigration.Infrastructure.Authentication;
+using CoverGo.Samples.SalesMigration.Infrastructure.Individuals;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
@@ -39,6 +43,23 @@ public static class ServiceCollectionExtensions
             .ConfigureHttpClient(
                 (serviceProvider, client) => client.BaseAddress = serviceProvider.GetRequiredService<IOptions<CoverGoOptions>>().Value.GatewayV2Url,
                 builder => builder.AddHttpMessageHandler<ClientCredentialsHandler>());
+        return services;
+    }
+
+    public static IServiceCollection AddIndividualImport(this IServiceCollection services, string? filePath)
+    {
+        if (filePath is null)
+        {
+            services.AddSingleton<IIndividualSource, InCodeIndividualSource>();
+        }
+        else
+        {
+            services.AddSingleton<IIndividualSource>(_ => new JsonIndividualInput(filePath));
+        }
+
+        services.AddSingleton<IIndividualGateway, GatewayIndividualsTarget>();
+        services.AddSingleton<IMigrationRunner, IndividualMigrationRunner>();
+        services.AddSingleton<IIndividualLedger, JsonIndividualLedger>();
         return services;
     }
 }

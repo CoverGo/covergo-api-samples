@@ -1,0 +1,10 @@
+{
+  "profiles": {
+    "IndividualsRunner": {
+      "commandName": "Project",
+      "environmentVariables": {
+        "DOTNET_ENVIRONMENT": "Development"
+      }
+    }
+  }
+}
