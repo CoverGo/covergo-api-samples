@@ -20,11 +20,11 @@ public sealed class IndividualMigrationRunner(
         int row = 0, skipped = 0, rejected = 0;
 
         var legacyIds = new HashSet<string>();
-        var outcomes = new ConcurrentDictionary<string, Outcome>();
+        var counts = new Counts();
         var failed = new ConcurrentBag<ImportRow>();
         var chunk = new List<ImportRow>(ChunkSize);
 
-        var ledgerEntries = await individualLedger.ReadAsync(cancellationToken);
+        var mapped = await individualLedger.ReadAsync(cancellationToken);
 
         await foreach (var individual in source.ReadAsync(cancellationToken))
         {
@@ -45,7 +45,7 @@ public sealed class IndividualMigrationRunner(
                 continue;
             }
 
-            if (ledgerEntries.GetValueOrDefault(legacyId) is { Outcome: Outcome.Success or Outcome.Existing })
+            if (mapped.ContainsKey(legacyId))
             {
                 skipped++;
                 continue;
@@ -54,14 +54,14 @@ public sealed class IndividualMigrationRunner(
             chunk.Add(new ImportRow(legacyId, individual));
             if (chunk.Count == ChunkSize)
             {
-                await ImportChunkAsync(chunk, outcomes, failed, cancellationToken);
+                await ImportChunkAsync(chunk, counts, failed, cancellationToken);
                 chunk.Clear();
             }
         }
 
         if (chunk.Count > 0)
         {
-            await ImportChunkAsync(chunk, outcomes, failed, cancellationToken);
+            await ImportChunkAsync(chunk, counts, failed, cancellationToken);
         }
 
         for (var pass = 1; pass <= RetryPasses && !failed.IsEmpty; pass++)
@@ -73,20 +73,17 @@ public sealed class IndividualMigrationRunner(
 
             foreach (var retryChunk in retrying.Chunk(ChunkSize))
             {
-                await ImportChunkAsync(retryChunk, outcomes, failed, cancellationToken);
+                await ImportChunkAsync(retryChunk, counts, failed, cancellationToken);
             }
         }
 
         logger.LogInformation(
             "Import finished: {Skipped} skipped, {Created} created, {Existing} existing, {Failed} failed",
-            skipped,
-            outcomes.Values.Count(outcome => outcome == Outcome.Success),
-            outcomes.Values.Count(outcome => outcome == Outcome.Existing),
-            rejected + outcomes.Values.Count(outcome => outcome == Outcome.Failure));
+            skipped, counts.Created, counts.Existing, rejected + failed.Count);
     }
 
-    // Looking up before creating is a safeguard for crashes between creates and ledger writes
-    private async Task ImportChunkAsync(IReadOnlyCollection<ImportRow> chunk, ConcurrentDictionary<string, Outcome> outcomes, ConcurrentBag<ImportRow> failed, CancellationToken cancellationToken)
+    // Rows without a mapping are queried back by legacy id before any create, which also covers a crash between a create and its ledger write
+    private async Task ImportChunkAsync(IReadOnlyCollection<ImportRow> chunk, Counts counts, ConcurrentBag<ImportRow> failed, CancellationToken cancellationToken)
     {
         var existingIds =
             await gateway.FindIdsByLegacyIdsAsync([.. chunk.Select(item => item.LegacyId)], cancellationToken);
@@ -94,39 +91,56 @@ public sealed class IndividualMigrationRunner(
         var options = new ParallelOptions { MaxDegreeOfParallelism = MaxDegreeOfParallelism, CancellationToken = cancellationToken };
         await Parallel.ForEachAsync(chunk, options, async (item, token) =>
         {
-            var entry = await ImportRowAsync(item, existingIds.GetValueOrDefault(item.LegacyId) ?? [], token);
-            await individualLedger.WriteAsync(entry, token);
-            outcomes[item.LegacyId] = entry.Outcome;
-            if (entry.Outcome == Outcome.Failure)
+            var individualId = await ImportRowAsync(item, existingIds.GetValueOrDefault(item.LegacyId) ?? [], counts, token);
+            if (individualId is null)
             {
                 failed.Add(item);
+                return;
             }
+
+            await individualLedger.WriteAsync(new LedgerEntry(item.LegacyId, individualId), token);
         });
     }
 
-    private async Task<LedgerEntry> ImportRowAsync(ImportRow item, IReadOnlyList<string> ids, CancellationToken cancellationToken)
+    // Returns the CoverGo id the row maps to, or null when it failed.
+    private async Task<string?> ImportRowAsync(ImportRow item, IReadOnlyList<string> ids, Counts counts, CancellationToken cancellationToken)
     {
         var (legacyId, individual) = item;
         if (ids.Count == 1)
         {
-            return LedgerEntry.Existing(legacyId, ids[0]);
+            Interlocked.Increment(ref counts.Existing);
+            return ids[0];
         }
 
         if (ids.Count > 1)
         {
-            return LedgerEntry.Failure(legacyId, $"legacy id matches {ids.Count} individuals: {string.Join(", ", ids)}");
+            logger.LogError("Legacy id {LegacyId} matches {Count} individuals: {Ids}", legacyId, ids.Count, string.Join(", ", ids));
+            return null;
         }
 
         var result = await gateway.CreateAsync(individual, cancellationToken);
         if (result.Id is null)
         {
-            return LedgerEntry.Failure(legacyId, [.. result.Errors]);
+            logger.LogError("Legacy id {LegacyId}: create failed: {Errors}", legacyId, string.Join("; ", result.Errors));
+            return null;
         }
 
-        return result.Errors.Count > 0 ?
-            LedgerEntry.SuccessWithErrors(legacyId, result.Id, result.Errors) :
-            LedgerEntry.Success(legacyId, result.Id);
+        // Created, but CoverGo also reported errors
+        if (result.Errors.Count > 0)
+        {
+            logger.LogWarning("Legacy id {LegacyId}: created as {Id} with errors: {Errors}", legacyId, result.Id, string.Join("; ", result.Errors));
+        }
+
+        Interlocked.Increment(ref counts.Created);
+        return result.Id;
     }
 
     private sealed record ImportRow(string LegacyId, Individual Individual);
+
+    // Incremented from parallel rows, hence fields for Interlocked
+    private sealed class Counts
+    {
+        public int Created;
+        public int Existing;
+    }
 }

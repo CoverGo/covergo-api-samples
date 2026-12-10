@@ -11,7 +11,7 @@ public sealed class JsonIndividualLedger : IIndividualLedger, IAsyncDisposable
 
     public async Task WriteAsync(LedgerEntry entry, CancellationToken cancellationToken)
     {
-        await  _semaphore.WaitAsync(cancellationToken);
+        await _semaphore.WaitAsync(cancellationToken);
         try
         {
             _writer ??= new StreamWriter(new FileStream(FileName, FileMode.Append, FileAccess.Write, FileShare.ReadWrite));
@@ -26,9 +26,9 @@ public sealed class JsonIndividualLedger : IIndividualLedger, IAsyncDisposable
 
     }
 
-    public async Task<IReadOnlyDictionary<string, LedgerEntry>> ReadAsync(CancellationToken cancellationToken)
+    public async Task<IReadOnlyDictionary<string, string>> ReadAsync(CancellationToken cancellationToken)
     {
-        var entries = new Dictionary<string, LedgerEntry>();
+        var entries = new Dictionary<string, string>();
         if (!File.Exists(FileName))
         {
             return entries;
@@ -37,8 +37,7 @@ public sealed class JsonIndividualLedger : IIndividualLedger, IAsyncDisposable
         await foreach (var line in File.ReadLinesAsync(FileName, cancellationToken))
         {
             var entry = JsonSerializer.Deserialize<LedgerEntry>(line)!;
-            // Writing over existing entries so that the most recent attempt wins
-            entries[entry.LegacyId] = entry;
+            entries[entry.LegacyId] = entry.IndividualId;
         }
 
         return entries;
