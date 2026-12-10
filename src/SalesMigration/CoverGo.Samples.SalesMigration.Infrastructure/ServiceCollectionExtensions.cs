@@ -46,8 +46,11 @@ public static class ServiceCollectionExtensions
         return services;
     }
 
-    public static IServiceCollection AddIndividualImport(this IServiceCollection services, string? filePath)
+    public static IServiceCollection AddIndividualImport(this IServiceCollection services, IConfiguration configuration, string? filePath)
     {
+        services.AddOptions<IndividualImportOptions>()
+            .Bind(configuration.GetSection(IndividualImportOptions.SectionName));
+
         if (filePath is null)
         {
             services.AddSingleton<IIndividualSource, InCodeIndividualSource>();

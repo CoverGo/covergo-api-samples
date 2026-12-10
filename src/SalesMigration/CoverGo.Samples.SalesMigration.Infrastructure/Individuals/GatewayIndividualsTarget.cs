@@ -10,7 +10,17 @@ internal sealed class GatewayIndividualsTarget(IGatewayClientV1 client) : IIndiv
 {
     public async Task<IndividualCreationResult> CreateAsync(Individual individual, CancellationToken cancellationToken)
     {
-        var result = await client.CreateIndividual.ExecuteAsync(ToInput(individual), cancellationToken);
+        IOperationResult<ICreateIndividualResult> result;
+        try
+        {
+            result = await client.CreateIndividual.ExecuteAsync(ToInput(individual), cancellationToken);
+        }
+        catch (Exception exception) when (exception is HttpRequestException or TaskCanceledException { InnerException: TimeoutException })
+        {
+            // The connection failed or timed out, so CoverGo may or may not have created the individual. Reporting a failure
+            // sends the row to the retry passes, which look the legacy id up again before creating, so it can't duplicate.
+            return new IndividualCreationResult(null, [exception.Message]);
+        }
 
         // Some rejections, such as a missing permission, come back as top-level GraphQL errors
         var payload = result.Data?.CreateIndividual;
