@@ -9,6 +9,8 @@
     <Project Path="src/SalesMigration/CoverGo.Samples.SalesMigration.Infrastructure/CoverGo.Samples.SalesMigration.Infrastructure.csproj" />
   </Folder>
   <Folder Name="/SalesMigration/tests/">
+    <Project Path="tests/SalesMigration/CoverGo.Samples.SalesMigration.Application.Tests/CoverGo.Samples.SalesMigration.Application.Tests.csproj" />
     <Project Path="tests/SalesMigration/CoverGo.Samples.SalesMigration.Infrastructure.Tests/CoverGo.Samples.SalesMigration.Infrastructure.Tests.csproj" />
+    <Project Path="tests/SalesMigration/CoverGo.Samples.SalesMigration.IntegrationTests/CoverGo.Samples.SalesMigration.IntegrationTests.csproj" />
   </Folder>
 </Solution>
