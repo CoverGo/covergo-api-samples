@@ -39,7 +39,8 @@ only `legacyId`.
 ## Re-running
 
 Each run records which CoverGo individual every legacy id became, in a ledger file in the
-working directory named after the tenant, for example `ledger.auth.example.com_tenant.json`.
+working directory named after the entity and the tenant, for example
+`ledger.individuals.auth.example.com_tenant.json`.
 
 On the next run:
 
@@ -56,8 +57,8 @@ A legacy id that repeats an earlier row in the same source is reported and skipp
 
 ## Concurrency and retries
 
-Chunks of 100 rows are imported by 4 workers in parallel, each doing one lookup and then its
-rows in order. The source is read only as fast as workers take chunks.
+Batches of 100 rows are imported by 4 workers in parallel, each doing one lookup and then its
+rows in order. The source is read only as fast as workers take batches.
 
 Rows that fail are tried again in two more passes, after a growing delay. That includes creates
 whose connection failed or timed out, which CoverGo may have completed: each pass looks the
@@ -65,6 +66,17 @@ legacy id up before creating, so a retry never duplicates. Rows CoverGo rejected
 fail again in every pass.
 
 A lookup that fails stops the run, because without it the import can't tell what already exists.
+
+The numbers come from the `Batch` section of `appsettings.json` (`BatchSize`, `MaxDegreeOfParallelism`,
+`RetryPasses`, `DelayPeriod` in seconds).
+
+## Other entities
+
+Nothing above is specific to individuals. `BatchRunner` does the batching, the parallel workers,
+the lookup before create, the retries and the ledger for any entity. An entity supplies an
+`IBatchHandler<TRecord>`: its name, how to read a record's legacy id, how to find records in
+CoverGo by legacy id, and how to create one. `IndividualBatchHandler` is the example; a company
+import would add a `CompanyBatchHandler` over its own source and gateway, and get its own ledger file.
 
 ## What CoverGo reports
 

@@ -1,3 +1,4 @@
+using CoverGo.Samples.SalesMigration.Application.Batching;
 using CoverGo.Samples.SalesMigration.Application.Individuals;
 using CoverGo.Samples.SalesMigration.Domain.Individuals;
 using CoverGo.Samples.SalesMigration.Infrastructure.Individuals;
@@ -72,7 +73,7 @@ public sealed class IndividualSourceTests
     {
         public Task<IReadOnlyList<CustomField>> GetCustomFieldsAsync(CancellationToken cancellationToken) => Task.FromResult(customFields);
 
-        public Task<IndividualCreationResult> CreateAsync(Individual individual, CancellationToken cancellationToken) =>
+        public Task<CreationResult> CreateAsync(Individual individual, CancellationToken cancellationToken) =>
             throw new NotSupportedException();
 
         public Task<IReadOnlyDictionary<string, IReadOnlyList<string>>> FindIdsByLegacyIdsAsync(IReadOnlyCollection<string> legacyIds, CancellationToken cancellationToken) =>

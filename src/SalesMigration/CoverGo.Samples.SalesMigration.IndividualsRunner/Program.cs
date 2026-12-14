@@ -19,7 +19,8 @@ var filePath = args.Contains("--in-code") ? null : builder.Configuration["source
 builder.Services
     .AddCoverGoAuthentication(builder.Configuration)
     .AddGatewayV1()
-    .AddIndividualImport(builder.Configuration, filePath);
+    .AddBatchRunner(builder.Configuration)
+    .AddIndividualImport(filePath);
 
 using var host = builder.Build();
 

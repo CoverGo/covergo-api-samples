@@ -1,7 +1,9 @@
 using CoverGo.Samples.SalesMigration.Application;
+using CoverGo.Samples.SalesMigration.Application.Batching;
 using CoverGo.Samples.SalesMigration.Application.Individuals;
 using CoverGo.Samples.SalesMigration.Domain.Individuals;
 using CoverGo.Samples.SalesMigration.Infrastructure.Authentication;
+using CoverGo.Samples.SalesMigration.Infrastructure.Batches;
 using CoverGo.Samples.SalesMigration.Infrastructure.Individuals;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -46,11 +48,18 @@ public static class ServiceCollectionExtensions
         return services;
     }
 
-    public static IServiceCollection AddIndividualImport(this IServiceCollection services, IConfiguration configuration, string? filePath)
+    public static IServiceCollection AddBatchRunner(this IServiceCollection services, IConfiguration configuration)
     {
-        services.AddOptions<IndividualImportOptions>()
-            .Bind(configuration.GetSection(IndividualImportOptions.SectionName));
+        services.AddOptions<BatchOptions>()
+            .Bind(configuration.GetSection(BatchOptions.SectionName));
 
+        services.AddSingleton<IMigrationLedger, JsonMigrationLedger>();
+        services.AddSingleton<IBatchRunner, BatchRunner>();
+        return services;
+    }
+
+    public static IServiceCollection AddIndividualImport(this IServiceCollection services, string? filePath)
+    {
         if (filePath is null)
         {
             services.AddSingleton<IIndividualSource, InCodeIndividualSource>();
@@ -62,7 +71,7 @@ public static class ServiceCollectionExtensions
 
         services.AddSingleton<IIndividualGateway, GatewayIndividualsTarget>();
         services.AddSingleton<IMigrationRunner, IndividualMigrationRunner>();
-        services.AddSingleton<IIndividualLedger, JsonIndividualLedger>();
+        services.AddSingleton<IndividualBatchHandler>();
         return services;
     }
 }

@@ -1,0 +1,8 @@
+namespace CoverGo.Samples.SalesMigration.Application.Batching;
+
+public interface IBatchRunner
+{
+    Task<BatchResult> RunAsync<TRecord>(IAsyncEnumerable<TRecord> records, IBatchHandler<TRecord> handler, CancellationToken cancellationToken);
+}
+
+public sealed record BatchResult(int Skipped, int Created, int Existing, int Failed);

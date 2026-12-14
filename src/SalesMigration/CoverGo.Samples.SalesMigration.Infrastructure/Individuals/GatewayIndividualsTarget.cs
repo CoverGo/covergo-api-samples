@@ -1,4 +1,5 @@
 using System.Text.Json.Nodes;
+using CoverGo.Samples.SalesMigration.Application.Batching;
 using CoverGo.Samples.SalesMigration.Application.Individuals;
 using CoverGo.Samples.SalesMigration.Domain.Individuals;
 using CoverGo.Samples.SalesMigration.Gateway.ClientV1;
@@ -8,7 +9,7 @@ namespace CoverGo.Samples.SalesMigration.Infrastructure.Individuals;
 
 internal sealed class GatewayIndividualsTarget(IGatewayClientV1 client) : IIndividualGateway
 {
-    public async Task<IndividualCreationResult> CreateAsync(Individual individual, CancellationToken cancellationToken)
+    public async Task<CreationResult> CreateAsync(Individual individual, CancellationToken cancellationToken)
     {
         IOperationResult<ICreateIndividualResult> result;
         try
@@ -19,7 +20,7 @@ internal sealed class GatewayIndividualsTarget(IGatewayClientV1 client) : IIndiv
         {
             // The connection failed or timed out, so CoverGo may or may not have created the individual. Reporting a failure
             // sends the row to the retry passes, which look the legacy id up again before creating, so it can't duplicate.
-            return new IndividualCreationResult(null, [exception.Message]);
+            return new CreationResult(null, [exception.Message]);
         }
 
         // Some rejections, such as a missing permission, come back as top-level GraphQL errors
@@ -37,7 +38,7 @@ internal sealed class GatewayIndividualsTarget(IGatewayClientV1 client) : IIndiv
             errors.Add("CoverGo returned neither an id nor an error");
         }
 
-        return new IndividualCreationResult(id, errors);
+        return new CreationResult(id, errors);
     }
 
     public async Task<IReadOnlyDictionary<string, IReadOnlyList<string>>> FindIdsByLegacyIdsAsync(IReadOnlyCollection<string> legacyIds, CancellationToken cancellationToken)
