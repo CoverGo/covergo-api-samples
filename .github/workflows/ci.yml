@@ -40,11 +40,10 @@ jobs:
         uses: ./.github/actions/build-test
         with:
           base: ${{ github.base_ref }}
-        # The integration tests run against a CoverGo test tenant with these, and skip themselves without them, as on a
-        # pull request from a fork, which gets no secrets.
-        env:
-          CoverGo__TokenEndpoint: ${{ secrets.COVERGO_TOKEN_ENDPOINT }}
-          CoverGo__GatewayV1Url: ${{ secrets.COVERGO_GATEWAY_V1_URL }}
-          CoverGo__GatewayV2Url: ${{ secrets.COVERGO_GATEWAY_V2_URL }}
-          CoverGo__ClientId: ${{ secrets.COVERGO_CLIENT_ID }}
-          CoverGo__ClientSecret: ${{ secrets.COVERGO_CLIENT_SECRET }}
+        # The integration tests skip themselves without the CoverGo__* settings. They're off for now: the API refuses
+        # to read individuals for a client_credentials token. To turn them back on, add this env block:
+        #   CoverGo__TokenEndpoint: ${{ secrets.COVERGO_TOKEN_ENDPOINT }}
+        #   CoverGo__GatewayV1Url: ${{ secrets.COVERGO_GATEWAY_V1_URL }}
+        #   CoverGo__GatewayV2Url: ${{ secrets.COVERGO_GATEWAY_V2_URL }}
+        #   CoverGo__ClientId: ${{ secrets.COVERGO_CLIENT_ID }}
+        #   CoverGo__ClientSecret: ${{ secrets.COVERGO_CLIENT_SECRET }}
