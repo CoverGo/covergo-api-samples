@@ -1,10 +1,12 @@
 using System.Net;
 using System.Text;
 using System.Text.Json.Nodes;
+using CoverGo.Samples.SalesMigration.Application.Individuals;
 using CoverGo.Samples.SalesMigration.Domain.Individuals;
 using CoverGo.Samples.SalesMigration.Gateway.ClientV1;
 using CoverGo.Samples.SalesMigration.Infrastructure.Individuals;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
 using StrawberryShake;
 using Xunit;
 
@@ -97,6 +99,21 @@ public sealed class GatewayIndividualsTargetTests
         Assert.False(found.ContainsKey("L3"));
         var legacyIds = endpoint.Requests.Single()["variables"]!["legacyIds"]!.AsArray();
         Assert.Equal(["L1", "L2", "L3"], legacyIds.Select(value => value!["stringValue"]!.GetValue<string>()));
+        Assert.Equal("fields.legacyId", endpoint.Requests.Single()["variables"]!["path"]!.GetValue<string>());
+    }
+
+    [Fact]
+    public async Task Lookup_uses_the_configured_nested_path()
+    {
+        var endpoint = new GraphQlStub(_ => Json("""
+            {"data":{"individuals":{"__typename":"individuals","list":[
+              {"__typename":"individual","id":"a","fields":"{\"legacy\":{\"id\":\"L1\"}}"}]}}}
+            """));
+
+        var found = await CreateTarget(endpoint, "legacy.id").FindIdsByLegacyIdsAsync(["L1"], CancellationToken);
+
+        Assert.Equal(["a"], found["L1"]);
+        Assert.Equal("fields.legacy.id", endpoint.Requests.Single()["variables"]!["path"]!.GetValue<string>());
     }
 
     [Fact]
@@ -128,14 +145,16 @@ public sealed class GatewayIndividualsTargetTests
         Assert.Empty(await CreateTarget(endpoint).GetCustomFieldsAsync(CancellationToken));
     }
 
-    private static GatewayIndividualsTarget CreateTarget(GraphQlStub endpoint)
+    private static GatewayIndividualsTarget CreateTarget(GraphQlStub endpoint, string legacyIdField = "legacyId")
     {
         var services = new ServiceCollection();
         services.AddGatewayClientV1()
             .ConfigureHttpClient(
                 client => client.BaseAddress = new Uri("https://gateway.example.invalid/graphql"),
                 builder => builder.ConfigurePrimaryHttpMessageHandler(() => endpoint));
-        return new GatewayIndividualsTarget(services.BuildServiceProvider().GetRequiredService<IGatewayClientV1>());
+        return new GatewayIndividualsTarget(
+            services.BuildServiceProvider().GetRequiredService<IGatewayClientV1>(),
+            Options.Create(new IndividualOptions { LegacyIdField = legacyIdField }));
     }
 
     private static Individual Person(string legacyId) => new() { Fields = new JsonObject { ["legacyId"] = legacyId } };

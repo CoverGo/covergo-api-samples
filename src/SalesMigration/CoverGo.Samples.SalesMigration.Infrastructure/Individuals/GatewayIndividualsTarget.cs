@@ -3,12 +3,15 @@ using CoverGo.Samples.SalesMigration.Application.Batching;
 using CoverGo.Samples.SalesMigration.Application.Individuals;
 using CoverGo.Samples.SalesMigration.Domain.Individuals;
 using CoverGo.Samples.SalesMigration.Gateway.ClientV1;
+using Microsoft.Extensions.Options;
 using StrawberryShake;
 
 namespace CoverGo.Samples.SalesMigration.Infrastructure.Individuals;
 
-internal sealed class GatewayIndividualsTarget(IGatewayClientV1 client) : IIndividualGateway
+internal sealed class GatewayIndividualsTarget(IGatewayClientV1 client, IOptions<IndividualOptions> individualOptions) : IIndividualGateway
 {
+    private readonly string _legacyIdField = individualOptions.Value.LegacyIdField;
+
     public async Task<CreationResult> CreateAsync(Individual individual, CancellationToken cancellationToken)
     {
         IOperationResult<ICreateIndividualResult> result;
@@ -44,14 +47,14 @@ internal sealed class GatewayIndividualsTarget(IGatewayClientV1 client) : IIndiv
     public async Task<IReadOnlyDictionary<string, IReadOnlyList<string>>> FindIdsByLegacyIdsAsync(IReadOnlyCollection<string> legacyIds, CancellationToken cancellationToken)
     {
         var values = legacyIds.Select(legacyId => new scalarValueInput { StringValue = legacyId }).ToList();
-        var result = await client.IndividualsByLegacyIds.ExecuteAsync(values, cancellationToken);
+        var result = await client.IndividualsByLegacyIds.ExecuteAsync($"fields.{_legacyIdField}", values, cancellationToken);
 
         // A failed lookup stops the run: reading it as "not found" would create the duplicates this lookup exists to prevent
         result.EnsureNoErrors();
 
         // fields comes back as a JSON string, so the legacy id is parsed out of it to tell which match belongs to which row
         return result.Data!.Individuals.List!
-            .Select(individual => (individual!.Id, LegacyId: JsonNode.Parse(individual.Fields ?? "{}")?["legacyId"]?.ToString()))
+            .Select(individual => (individual!.Id, LegacyId: FieldPath.Read(JsonNode.Parse(individual.Fields ?? "{}") as JsonObject, _legacyIdField)))
             .Where(match => match.LegacyId is not null)
             .GroupBy(match => match.LegacyId!)
             .ToDictionary(group => group.Key, group => (IReadOnlyList<string>)[.. group.Select(match => match.Id)]);

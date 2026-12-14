@@ -2,6 +2,7 @@ using CoverGo.Samples.SalesMigration.Application.Batching;
 using CoverGo.Samples.SalesMigration.Application.Individuals;
 using CoverGo.Samples.SalesMigration.Domain.Individuals;
 using CoverGo.Samples.SalesMigration.Infrastructure.Individuals;
+using Microsoft.Extensions.Options;
 using Xunit;
 
 namespace CoverGo.Samples.SalesMigration.Infrastructure.Tests.Individuals;
@@ -52,10 +53,10 @@ public sealed class IndividualSourceTests
     {
         var gateway = new SchemaOnlyGateway([new("phone", "string", true), new("vipTier", "number", false), new("consent", "boolean", false)]);
 
-        var individual = Assert.Single(await new InCodeIndividualSource(gateway).ReadAsync(CancellationToken).ToListAsync(CancellationToken));
+        var individual = Assert.Single(await InCode(gateway).ReadAsync(CancellationToken).ToListAsync(CancellationToken));
 
         var fields = individual.Fields!;
-        Assert.Equal(["legacyId", "phone", "vipTier", "consent"], fields.Select(field => field.Key));
+        Assert.Equal(["phone", "vipTier", "consent", "legacyId"], fields.Select(field => field.Key));
         Assert.Equal("sample", fields["phone"]!.GetValue<string>());
         Assert.Equal(0, fields["vipTier"]!.GetValue<int>());
         Assert.False(fields["consent"]!.GetValue<bool>());
@@ -64,10 +65,29 @@ public sealed class IndividualSourceTests
     [Fact]
     public async Task The_in_code_source_sends_only_the_legacy_id_when_the_tenant_has_no_schema()
     {
-        var individual = Assert.Single(await new InCodeIndividualSource(new SchemaOnlyGateway([])).ReadAsync(CancellationToken).ToListAsync(CancellationToken));
+        var individual = Assert.Single(await InCode(new SchemaOnlyGateway([])).ReadAsync(CancellationToken).ToListAsync(CancellationToken));
 
         Assert.Equal(["legacyId"], individual.Fields!.Select(field => field.Key));
     }
+
+    [Fact]
+    public async Task The_in_code_source_puts_the_legacy_id_at_the_configured_nested_path()
+    {
+        var individual = Assert.Single(await InCode(new SchemaOnlyGateway([]), "legacy.id").ReadAsync(CancellationToken).ToListAsync(CancellationToken));
+
+        Assert.Equal("""{"legacy":{"id":"LEGACY-INCODE-001"}}""", individual.Fields!.ToJsonString());
+    }
+
+    [Fact]
+    public async Task A_schema_key_on_the_legacy_id_path_does_not_replace_the_legacy_id()
+    {
+        var individual = Assert.Single(await InCode(new SchemaOnlyGateway([new("legacyId", "string", true)])).ReadAsync(CancellationToken).ToListAsync(CancellationToken));
+
+        Assert.Equal("LEGACY-INCODE-001", individual.Fields!["legacyId"]!.GetValue<string>());
+    }
+
+    private static InCodeIndividualSource InCode(IIndividualGateway gateway, string legacyIdField = "legacyId") =>
+        new(gateway, Options.Create(new IndividualOptions { LegacyIdField = legacyIdField }));
 
     private sealed class SchemaOnlyGateway(IReadOnlyList<CustomField> customFields) : IIndividualGateway
     {

@@ -62,7 +62,7 @@ public sealed class IndividualImportTests
             .AddCoverGoAuthentication(builder.Configuration)
             .AddGatewayV1()
             .AddBatchRunner(builder.Configuration)
-            .AddIndividualImport(filePath: null);
+            .AddIndividualImport(builder.Configuration, filePath: null);
         builder.Services.AddSingleton<IIndividualSource>(new ListSource(individuals));
         return builder.Build();
     }

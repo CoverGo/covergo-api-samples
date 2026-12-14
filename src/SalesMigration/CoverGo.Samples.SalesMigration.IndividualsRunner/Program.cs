@@ -20,7 +20,7 @@ builder.Services
     .AddCoverGoAuthentication(builder.Configuration)
     .AddGatewayV1()
     .AddBatchRunner(builder.Configuration)
-    .AddIndividualImport(filePath);
+    .AddIndividualImport(builder.Configuration, filePath);
 
 using var host = builder.Build();
 

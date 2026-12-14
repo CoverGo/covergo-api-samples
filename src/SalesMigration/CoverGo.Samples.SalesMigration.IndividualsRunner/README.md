@@ -23,8 +23,12 @@ Settings come from `appsettings.json`, overridden by the environment.
 Implement `IIndividualSource` over your own store and register it in place of the two reference
 sources. Each row becomes an `Individual`; `individuals.sample.json` shows the shape.
 
-- **`fields.legacyId` is required.** It is your own key for the row, stored on the individual so
-  it can be found by it afterwards, and it is what makes a re-run safe.
+- **A legacy id is required.** It is your own key for the row, stored inside `.fields[]` so the
+  individual can be found by it afterwards, and it is what makes a re-run safe. It sits at
+  `fields.legacyId` unless `Individuals:LegacyIdField` says otherwise: a key, or a dotted path such
+  as `legacy.id` for `{ "legacy": { "id": "…" } }`, as agreed with CoverGo. Set it before the
+  first run and never change it, because individuals already created are only found under the
+  path they were created with.
 - **`internalCode` is never sent.** CoverGo assigns it on create.
 - **Identity, contact and address types are configured per tenant.** Use the values your
   tenant defines; `passport`, `mobile` and `home` in the sample file are examples.
@@ -34,7 +38,7 @@ sources. Each row becomes an `Individual`; `individuals.sample.json` shows the s
 Everything inside `.fields[]` is stored on the individual as given. The keys a tenant expects are
 defined in its data schema named `client-individual`. The in-code source reads that schema and
 fills one value per key it defines, so no key is hard-coded. A tenant without that schema gets
-only `legacyId`.
+only the legacy id.
 
 ## Re-running
 
@@ -45,9 +49,8 @@ working directory named after the entity and the tenant, for example
 On the next run:
 
 1. A legacy id already in the ledger is skipped.
-2. The rest are looked up in CoverGo by `fields.legacyId`, 100 at a time. One match is recorded
-   as existing. Several matches are reported and left alone, since creating another would add
-   to the duplicates.
+2. The rest are looked up, N at a time. One match is recorded as existing. Several matches are reported and left alone,
+   since creating another would add to the duplicates.
 3. Only legacy ids CoverGo doesn't have are created.
 
 The lookup also covers a run that stopped between a create and its ledger write, and a deleted
@@ -57,7 +60,7 @@ A legacy id that repeats an earlier row in the same source is reported and skipp
 
 ## Concurrency and retries
 
-Batches of 100 rows are imported by 4 workers in parallel, each doing one lookup and then its
+Batches of N rows are imported by N workers in parallel, each doing one lookup and then its
 rows in order. The source is read only as fast as workers take batches.
 
 Rows that fail are tried again in two more passes, after a growing delay. That includes creates
@@ -66,17 +69,6 @@ legacy id up before creating, so a retry never duplicates. Rows CoverGo rejected
 fail again in every pass.
 
 A lookup that fails stops the run, because without it the import can't tell what already exists.
-
-The numbers come from the `Batch` section of `appsettings.json` (`BatchSize`, `MaxDegreeOfParallelism`,
-`RetryPasses`, `DelayPeriod` in seconds).
-
-## Other entities
-
-Nothing above is specific to individuals. `BatchRunner` does the batching, the parallel workers,
-the lookup before create, the retries and the ledger for any entity. An entity supplies an
-`IBatchHandler<TRecord>`: its name, how to read a record's legacy id, how to find records in
-CoverGo by legacy id, and how to create one. `IndividualBatchHandler` is the example; a company
-import would add a `CompanyBatchHandler` over its own source and gateway, and get its own ledger file.
 
 ## What CoverGo reports
 
