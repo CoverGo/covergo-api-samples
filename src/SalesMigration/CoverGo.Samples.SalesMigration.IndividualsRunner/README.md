@@ -63,12 +63,15 @@ A legacy id that repeats an earlier row in the same source is reported and skipp
 Batches of N rows are imported by N workers in parallel, each doing one lookup and then its
 rows in order. The source is read only as fast as workers take batches.
 
-Rows that fail are tried again in two more passes, after a growing delay. That includes creates
-whose connection failed or timed out, which CoverGo may have completed: each pass looks the
-legacy id up before creating, so a retry never duplicates. Rows CoverGo rejected for their data
-fail again in every pass.
+Each lookup and each row is retried on its own, up to `Batch:RetryAttempts` times. The delay
+starts at `Batch:DelayPeriod` seconds and roughly doubles with each retry, with random jitter so
+parallel workers don't all retry at the same moment. A row is retried when its create failed, including a create whose connection
+failed or timed out, which CoverGo may have completed: each retry looks the legacy id up again
+before creating, so it never duplicates. Rows CoverGo rejected for their data fail on every
+attempt.
 
-A lookup that fails stops the run, because without it the import can't tell what already exists.
+A lookup that still fails after its retries stops the run, because without it the import can't
+tell what already exists.
 
 ## What CoverGo reports
 

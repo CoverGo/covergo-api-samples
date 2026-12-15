@@ -1,48 +1,35 @@
-using System.Collections.Concurrent;
 using System.Runtime.CompilerServices;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
+using Polly;
+using Polly.Retry;
 
 namespace CoverGo.Samples.SalesMigration.Application.Batching;
 
-// Imports records of any entity in parallel batches in idempotent maner
+// Imports records of any entity in parallel batches in idempotent manner
 public sealed class BatchRunner(IMigrationLedger ledger, IOptions<BatchOptions> batchOptions, ILogger<BatchRunner> logger) : IBatchRunner
 {
     private readonly BatchOptions _settings = batchOptions.Value;
 
-    public async Task<BatchResult> RunAsync<TRecord>(IAsyncEnumerable<TRecord> records, IBatchHandler<TRecord> handler, CancellationToken cancellationToken)
+    public async Task<BatchRunnerResult> RunAsync<TRecord>(IAsyncEnumerable<TRecord> records, IBatchHandler<TRecord> handler, CancellationToken cancellationToken)
     {
         var counts = new Counts();
-        var failed = new ConcurrentBag<Row<TRecord>>();
-        var mapped = await ledger.ReadAsync(handler.Entity, cancellationToken);
-        var parallelOptions = new ParallelOptions { MaxDegreeOfParallelism = _settings.MaxDegreeOfParallelism, CancellationToken = cancellationToken };
+
+        var alreadyMapped = await ledger.ReadAsync(handler.Entity, cancellationToken);
+        var retries = new RetryPipelines(BuildLookupRetry(handler.Entity), BuildRowRetry());
 
         await Parallel.ForEachAsync(
-            ReadBatchesAsync(records, handler, mapped, counts, cancellationToken),
-            parallelOptions,
-            async (batch, token) => await ImportBatchAsync(batch, handler, counts, failed, token));
+            LoadBatchForImportAsync(records, handler, alreadyMapped, counts, cancellationToken),
+            new ParallelOptions { MaxDegreeOfParallelism = _settings.MaxDegreeOfParallelism, CancellationToken = cancellationToken },
+            async (batch, ct) => await ImportBatchAsync(batch, handler, retries, counts, ct));
 
-        for (var pass = 1; pass <= _settings.RetryPasses && !failed.IsEmpty; pass++)
-        {
-            var retrying = failed.ToList();
-            failed.Clear();
-            logger.LogInformation("{Entity} retry pass {Pass}: {Count} failed rows", handler.Entity, pass, retrying.Count);
-            await Task.Delay(TimeSpan.FromSeconds(_settings.DelayPeriod * pass), cancellationToken);
-
-            await Parallel.ForEachAsync(
-                retrying.Chunk(_settings.BatchSize),
-                parallelOptions,
-                async (batch, token) => await ImportBatchAsync(batch, handler, counts, failed, token));
-        }
-
-        var result = new BatchResult(counts.Skipped, counts.Created, counts.Existing, counts.Rejected + failed.Count);
-        return result;
+        return new BatchRunnerResult(counts.Skipped, counts.Created, counts.Existing, counts.Failed);
     }
 
-    private async IAsyncEnumerable<Row<TRecord>[]> ReadBatchesAsync<TRecord>(
-        IAsyncEnumerable<TRecord> records,
+    private async IAsyncEnumerable<Row<TRecord>[]> LoadBatchForImportAsync<TRecord>(
+        IAsyncEnumerable<TRecord> source,
         IBatchHandler<TRecord> handler,
-        IReadOnlyDictionary<string, string> mapped,
+        IReadOnlyDictionary<string, string> alreadyMapped,
         Counts counts,
         [EnumeratorCancellation] CancellationToken cancellationToken)
     {
@@ -50,14 +37,14 @@ public sealed class BatchRunner(IMigrationLedger ledger, IOptions<BatchOptions> 
         var legacyIds = new HashSet<string>();
         var batch = new List<Row<TRecord>>(_settings.BatchSize);
 
-        await foreach (var record in records.WithCancellation(cancellationToken))
+        await foreach (var record in source.WithCancellation(cancellationToken))
         {
             row++;
 
             var legacyId = handler.LegacyIdOf(record);
             if (legacyId is null)
             {
-                counts.Rejected++;
+                Interlocked.Increment(ref counts.Failed);
                 logger.LogError("{Entity} row {Row}: missing legacy id", handler.Entity, row);
                 continue;
             }
@@ -65,12 +52,12 @@ public sealed class BatchRunner(IMigrationLedger ledger, IOptions<BatchOptions> 
             // Also keeps two parallel batches from creating the same record
             if (!legacyIds.Add(legacyId))
             {
-                counts.Rejected++;
+                Interlocked.Increment(ref counts.Failed);
                 logger.LogError("{Entity} row {Row}: legacy id {LegacyId} repeats an earlier row", handler.Entity, row, legacyId);
                 continue;
             }
 
-            if (mapped.ContainsKey(legacyId))
+            if (alreadyMapped.ContainsKey(legacyId))
             {
                 counts.Skipped++;
                 continue;
@@ -94,45 +81,77 @@ public sealed class BatchRunner(IMigrationLedger ledger, IOptions<BatchOptions> 
     private async Task ImportBatchAsync<TRecord>(
         IReadOnlyCollection<Row<TRecord>> batch,
         IBatchHandler<TRecord> handler,
+        RetryPipelines retryPipelines,
         Counts counts,
-        ConcurrentBag<Row<TRecord>> failed,
         CancellationToken cancellationToken)
     {
-        var existingIds = await handler.FindIdsByLegacyIdsAsync([.. batch.Select(row => row.LegacyId)], cancellationToken);
+        var existingIds = await retryPipelines.Lookup.ExecuteAsync(
+            async token => await handler.FindIdsByLegacyIdsAsync([.. batch.Select(row => row.LegacyId)], token),
+            cancellationToken);
 
         foreach (var row in batch)
         {
-            var id = await ImportRowAsync(row, handler, existingIds.GetValueOrDefault(row.LegacyId) ?? [], counts, cancellationToken);
-            if (id is null)
+            var resultId = await ImportRowWithRetriesAsync(row, handler, retryPipelines, existingIds.GetValueOrDefault(row.LegacyId) ?? [], counts, cancellationToken);
+            if (resultId is null)
             {
-                failed.Add(row);
+                Interlocked.Increment(ref counts.Failed);
                 continue;
             }
 
-            await ledger.WriteAsync(handler.Entity, new LedgerEntry(row.LegacyId, id), cancellationToken);
+            await ledger.WriteAsync(handler.Entity, new LedgerEntry(row.LegacyId, resultId), cancellationToken);
         }
     }
 
-    // Returns the CoverGo id the row maps to, or null when it failed
-    private async Task<string?> ImportRowAsync<TRecord>(Row<TRecord> row, IBatchHandler<TRecord> handler, IReadOnlyList<string> ids, Counts counts, CancellationToken cancellationToken)
+    // The first attempt uses the batch lookup. A retry looks the legacy id up again, because a create whose connection
+    // failed may still have reached CoverGo.
+    private async Task<string?> ImportRowWithRetriesAsync<TRecord>(
+        Row<TRecord> row,
+        IBatchHandler<TRecord> handler,
+        RetryPipelines retryPipelines,
+        IReadOnlyList<string> batchIds,
+        Counts counts,
+        CancellationToken cancellationToken)
+    {
+        var retry = 0;
+        var result = await retryPipelines.Row.ExecuteAsync(
+            async ct =>
+            {
+                var ids = batchIds;
+                if (retry > 0)
+                {
+                    logger.LogInformation("{Entity} legacy id {LegacyId}: retry {Retry} of {RetryAttempts}", handler.Entity, row.LegacyId, retry, _settings.RetryAttempts);
+                    var found = await retryPipelines.Lookup.ExecuteAsync(async lookupToken => await handler.FindIdsByLegacyIdsAsync([row.LegacyId], lookupToken), ct);
+                    ids = found.GetValueOrDefault(row.LegacyId) ?? [];
+                }
+
+                retry++;
+                return await ImportRowAsync(row, handler, ids, counts, ct);
+            },
+            cancellationToken);
+
+        return result.Id;
+    }
+
+    private async Task<RowAttempt> ImportRowAsync<TRecord>(
+        Row<TRecord> row, IBatchHandler<TRecord> handler, IReadOnlyList<string> ids, Counts counts, CancellationToken cancellationToken)
     {
         if (ids.Count == 1)
         {
             Interlocked.Increment(ref counts.Existing);
-            return ids[0];
+            return new RowAttempt(ids[0]);
         }
 
         if (ids.Count > 1)
         {
             logger.LogError("{Entity} legacy id {LegacyId} matches {Count} records: {Ids}", handler.Entity, row.LegacyId, ids.Count, string.Join(", ", ids));
-            return null;
+            return new RowAttempt(null, CanRetry: false);
         }
 
         var result = await handler.CreateAsync(row.Record, cancellationToken);
         if (result.Id is null)
         {
             logger.LogError("{Entity} legacy id {LegacyId}: create failed: {Errors}", handler.Entity, row.LegacyId, string.Join("; ", result.Errors));
-            return null;
+            return new RowAttempt(null);
         }
 
         // Created, but CoverGo also reported errors
@@ -142,16 +161,57 @@ public sealed class BatchRunner(IMigrationLedger ledger, IOptions<BatchOptions> 
         }
 
         Interlocked.Increment(ref counts.Created);
-        return result.Id;
+        return new RowAttempt(result.Id);
     }
 
+    private ResiliencePipeline<RowAttempt> BuildRowRetry()
+    {
+        return _settings.RetryAttempts == 0
+            ? ResiliencePipeline<RowAttempt>.Empty
+            : new ResiliencePipelineBuilder<RowAttempt>()
+                .AddRetry(new RetryStrategyOptions<RowAttempt>
+                {
+                    MaxRetryAttempts = _settings.RetryAttempts,
+                    Delay = TimeSpan.FromSeconds(_settings.DelayPeriod),
+                    BackoffType = DelayBackoffType.Exponential,
+                    UseJitter = true,
+                    ShouldHandle = args => ValueTask.FromResult(
+                        !args.Context.CancellationToken.IsCancellationRequested
+                        && (args.Outcome.Exception is not null || args.Outcome.Result is { Id: null, CanRetry: true })),
+                })
+                .Build();
+    }
+
+    private ResiliencePipeline BuildLookupRetry(string entity) => _settings.RetryAttempts == 0
+        ? ResiliencePipeline.Empty
+        : new ResiliencePipelineBuilder()
+            .AddRetry(new RetryStrategyOptions
+            {
+                MaxRetryAttempts = _settings.RetryAttempts,
+                Delay = TimeSpan.FromSeconds(_settings.DelayPeriod),
+                BackoffType = DelayBackoffType.Exponential,
+                UseJitter = true,
+                ShouldHandle = args => ValueTask.FromResult(args.Outcome.Exception is not null && !args.Context.CancellationToken.IsCancellationRequested),
+                OnRetry = args =>
+                {
+                    logger.LogWarning(args.Outcome.Exception, "{Entity} lookup failed, retry {Attempt} of {RetryAttempts}", entity, args.AttemptNumber + 1, _settings.RetryAttempts);
+                    return ValueTask.CompletedTask;
+                }
+            })
+            .Build();
+
     private sealed record Row<TRecord>(string LegacyId, TRecord Record);
+
+    private sealed record RetryPipelines(ResiliencePipeline Lookup, ResiliencePipeline<RowAttempt> Row);
+
+    // The CoverGo id the row maps to, or null when the attempt failed
+    private sealed record RowAttempt(string? Id, bool CanRetry = true);
 
     private sealed class Counts
     {
         public int Created;
         public int Existing;
         public int Skipped;
-        public int Rejected;
+        public int Failed;
     }
 }

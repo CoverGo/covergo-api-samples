@@ -8,7 +8,7 @@ public sealed class BatchOptions
 
     public int MaxDegreeOfParallelism { get; set; } = 4;
 
-    public int RetryPasses { get; set; } = 2;
+    public int RetryAttempts { get; set; } = 2;
 
     public int DelayPeriod { get; set; } = 2;
 }

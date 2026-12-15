@@ -9,6 +9,7 @@ internal sealed class FakeTarget : IBatchHandler<string?>
 {
     private readonly ConcurrentDictionary<string, ConcurrentQueue<string>> _records = new();
     private readonly ConcurrentDictionary<string, byte> _lostResponses = new();
+    private readonly ConcurrentDictionary<string, byte> _failingLookups = new();
     private int _nextId;
     private int _lookups;
 
@@ -25,6 +26,9 @@ internal sealed class FakeTarget : IBatchHandler<string?>
 
     // The next create of this legacy id goes through, but the caller sees a connection failure.
     public void LoseResponseTo(string legacyId) => _lostResponses[legacyId] = 0;
+
+    // The next lookup that includes this legacy id throws.
+    public void FailNextLookupOf(string legacyId) => _failingLookups[legacyId] = 0;
 
     public string Seed(string legacyId) => Add(legacyId);
 
@@ -51,7 +55,7 @@ internal sealed class FakeTarget : IBatchHandler<string?>
     public Task<IReadOnlyDictionary<string, IReadOnlyList<string>>> FindIdsByLegacyIdsAsync(IReadOnlyCollection<string> legacyIds, CancellationToken cancellationToken)
     {
         Interlocked.Increment(ref _lookups);
-        if (FailLookups)
+        if (FailLookups || legacyIds.Count(legacyId => _failingLookups.TryRemove(legacyId, out _)) > 0)
         {
             throw new InvalidOperationException("lookup failed");
         }
@@ -78,7 +82,7 @@ internal sealed class InMemoryLedger : IMigrationLedger
 
     public Task WriteAsync(string entity, LedgerEntry entry, CancellationToken cancellationToken)
     {
-        EntriesOf(entity)[entry.LegacyId] = entry.Id;
+        EntriesOf(entity)[entry.LegacyId] = entry.CoverGoId;
         return Task.CompletedTask;
     }
 

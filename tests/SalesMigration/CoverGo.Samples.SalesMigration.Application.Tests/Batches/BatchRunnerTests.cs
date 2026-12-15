@@ -97,11 +97,11 @@ public sealed class BatchRunnerTests
     }
 
     [Fact]
-    public async Task A_rejected_row_is_tried_once_per_pass_and_never_mapped()
+    public async Task A_rejected_row_is_tried_once_per_attempt_and_never_mapped()
     {
         var coverGo = new FakeTarget { Rejected = ["L1"] };
 
-        await RunAsync(coverGo, new BatchOptions { RetryPasses = 2, DelayPeriod = 0 }, "L1");
+        await RunAsync(coverGo, new BatchOptions { RetryAttempts = 2, DelayPeriod = 0 }, "L1");
 
         Assert.Equal(3, coverGo.Creates.Count);
         Assert.False(Mapped.ContainsKey("L1"));
@@ -120,13 +120,27 @@ public sealed class BatchRunnerTests
     }
 
     [Fact]
-    public async Task A_failed_lookup_stops_the_run()
+    public async Task A_lookup_that_keeps_failing_stops_the_run_after_its_retries()
     {
         var coverGo = new FakeTarget { FailLookups = true };
 
-        await Assert.ThrowsAsync<InvalidOperationException>(() => RunAsync(coverGo, new BatchOptions(), "L1"));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => RunAsync(coverGo, new BatchOptions { RetryAttempts = 2, DelayPeriod = 0 }, "L1"));
 
+        Assert.Equal(3, coverGo.Lookups);
         Assert.Empty(coverGo.Creates);
+    }
+
+    [Fact]
+    public async Task Each_lookup_has_its_own_retries()
+    {
+        // One retry is enough for each batch, as the count isn't shared between them
+        _coverGo.FailNextLookupOf("L1");
+        _coverGo.FailNextLookupOf("L2");
+
+        var result = await RunAsync(_coverGo, new BatchOptions { BatchSize = 1, RetryAttempts = 1, DelayPeriod = 0 }, "L1", "L2");
+
+        Assert.Equal(4, _coverGo.Lookups);
+        Assert.Equal(new BatchRunnerResult(Skipped: 0, Created: 2, Existing: 0, Failed: 0), result);
     }
 
     [Fact]
@@ -137,9 +151,9 @@ public sealed class BatchRunnerTests
         var coverGo = new FakeTarget { Rejected = ["L4"] };
         coverGo.Seed("L2");
 
-        var result = await RunAsync(coverGo, new BatchOptions { RetryPasses = 0 }, "L1", "L2", "L3", "L4", null, "L3");
+        var result = await RunAsync(coverGo, new BatchOptions { RetryAttempts = 0 }, "L1", "L2", "L3", "L4", null, "L3");
 
-        Assert.Equal(new BatchResult(Skipped: 1, Created: 1, Existing: 1, Failed: 3), result);
+        Assert.Equal(new BatchRunnerResult(Skipped: 1, Created: 1, Existing: 1, Failed: 3), result);
     }
 
     [Fact]
@@ -155,9 +169,9 @@ public sealed class BatchRunnerTests
 
     private ConcurrentDictionary<string, string> Mapped => _ledger.EntriesOf(_coverGo.Entity);
 
-    private Task<BatchResult> RunAsync(params string?[] rows) => RunAsync(_coverGo, new BatchOptions { DelayPeriod = 0 }, rows);
+    private Task<BatchRunnerResult> RunAsync(params string?[] rows) => RunAsync(_coverGo, new BatchOptions { DelayPeriod = 0 }, rows);
 
-    private Task<BatchResult> RunAsync(FakeTarget coverGo, BatchOptions options, params string?[] rows)
+    private Task<BatchRunnerResult> RunAsync(FakeTarget coverGo, BatchOptions options, params string?[] rows)
     {
         var runner = new BatchRunner(_ledger, Options.Create(options), NullLogger<BatchRunner>.Instance);
         return runner.RunAsync(rows.ToAsyncEnumerable(), coverGo, CancellationToken);

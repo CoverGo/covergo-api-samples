@@ -43,7 +43,7 @@ public sealed class JsonMigrationLedger(IOptions<CoverGoOptions> options) : IMig
         await foreach (var line in File.ReadLinesAsync(fileName, cancellationToken))
         {
             var entry = JsonSerializer.Deserialize<LedgerEntry>(line)!;
-            entries[entry.LegacyId] = entry.Id;
+            entries[entry.LegacyId] = entry.CoverGoId;
         }
 
         return entries;

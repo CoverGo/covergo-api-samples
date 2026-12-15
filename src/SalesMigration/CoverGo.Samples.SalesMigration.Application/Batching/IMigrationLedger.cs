@@ -9,4 +9,4 @@ public interface IMigrationLedger
     Task<IReadOnlyDictionary<string, string>> ReadAsync(string entity, CancellationToken cancellationToken);
 }
 
-public sealed record LedgerEntry(string LegacyId, string Id);
+public sealed record LedgerEntry(string LegacyId, string CoverGoId);
