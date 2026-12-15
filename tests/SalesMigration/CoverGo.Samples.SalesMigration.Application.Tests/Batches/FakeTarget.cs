@@ -22,7 +22,11 @@ internal sealed class FakeTarget : IBatchHandler<string?>
     // Legacy ids CoverGo rejects on create.
     public HashSet<string> Rejected { get; init; } = [];
 
-    public bool FailLookups { get; init; }
+    // A lookup that includes any of these legacy ids always throws.
+    public HashSet<string> BrokenLookups { get; init; } = [];
+
+    // Creating any of these legacy ids always throws.
+    public HashSet<string> Throwing { get; init; } = [];
 
     // The next create of this legacy id goes through, but the caller sees a connection failure.
     public void LoseResponseTo(string legacyId) => _lostResponses[legacyId] = 0;
@@ -41,6 +45,11 @@ internal sealed class FakeTarget : IBatchHandler<string?>
         var legacyId = record!;
         Creates.Enqueue(legacyId);
 
+        if (Throwing.Contains(legacyId))
+        {
+            throw new InvalidOperationException("create failed");
+        }
+
         if (Rejected.Contains(legacyId))
         {
             return Task.FromResult(new CreationResult(null, ["rejected"]));
@@ -55,7 +64,7 @@ internal sealed class FakeTarget : IBatchHandler<string?>
     public Task<IReadOnlyDictionary<string, IReadOnlyList<string>>> FindIdsByLegacyIdsAsync(IReadOnlyCollection<string> legacyIds, CancellationToken cancellationToken)
     {
         Interlocked.Increment(ref _lookups);
-        if (FailLookups || legacyIds.Count(legacyId => _failingLookups.TryRemove(legacyId, out _)) > 0)
+        if (legacyIds.Any(BrokenLookups.Contains) || legacyIds.Count(legacyId => _failingLookups.TryRemove(legacyId, out _)) > 0)
         {
             throw new InvalidOperationException("lookup failed");
         }

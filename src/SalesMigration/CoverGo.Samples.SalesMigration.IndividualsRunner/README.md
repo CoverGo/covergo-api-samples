@@ -70,8 +70,10 @@ failed or timed out, which CoverGo may have completed: each retry looks the lega
 before creating, so it never duplicates. Rows CoverGo rejected for their data fail on every
 attempt.
 
-A lookup that still fails after its retries stops the run, because without it the import can't
-tell what already exists.
+A failure that outlasts its retries doesn't stop the run. A lookup that still fails fails its
+whole batch, since without it the import can't tell which of those rows already exist; a row that
+still fails, or whose ledger write fails, fails alone. Each failure is logged with its exception
+and counted as failed, and the next run picks those rows up again.
 
 ## What CoverGo reports
 

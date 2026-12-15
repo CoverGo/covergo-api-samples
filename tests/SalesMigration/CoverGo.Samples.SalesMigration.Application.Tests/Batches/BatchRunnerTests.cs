@@ -120,14 +120,39 @@ public sealed class BatchRunnerTests
     }
 
     [Fact]
-    public async Task A_lookup_that_keeps_failing_stops_the_run_after_its_retries()
+    public async Task A_lookup_that_keeps_failing_fails_its_batch_after_its_retries()
     {
-        var coverGo = new FakeTarget { FailLookups = true };
+        var coverGo = new FakeTarget { BrokenLookups = ["L1"] };
 
-        await Assert.ThrowsAsync<InvalidOperationException>(() => RunAsync(coverGo, new BatchOptions { RetryAttempts = 2, DelayPeriod = 0 }, "L1"));
+        var result = await RunAsync(coverGo, new BatchOptions { RetryAttempts = 2, DelayPeriod = 0 }, "L1");
 
         Assert.Equal(3, coverGo.Lookups);
         Assert.Empty(coverGo.Creates);
+        Assert.Equal(new BatchRunnerResult(Skipped: 0, Created: 0, Existing: 0, Failed: 1), result);
+    }
+
+    [Fact]
+    public async Task Failed_batches_dont_stop_the_others()
+    {
+        var coverGo = new FakeTarget { BrokenLookups = ["L1", "L3"] };
+
+        var result = await RunAsync(coverGo, new BatchOptions { BatchSize = 1, DelayPeriod = 0 }, "L1", "L2", "L3", "L4");
+
+        Assert.Equal(["L2", "L4"], coverGo.Creates.Order());
+        Assert.Equal(new BatchRunnerResult(Skipped: 0, Created: 2, Existing: 0, Failed: 2), result);
+    }
+
+    [Fact]
+    public async Task A_row_that_keeps_throwing_fails_alone_after_its_retries()
+    {
+        var coverGo = new FakeTarget { Throwing = ["L1"] };
+
+        var result = await RunAsync(coverGo, new BatchOptions { RetryAttempts = 2, DelayPeriod = 0 }, "L1", "L2");
+
+        Assert.Equal(3, coverGo.Creates.Count(legacyId => legacyId == "L1"));
+        Assert.False(Mapped.ContainsKey("L1"));
+        Assert.Equal(1, coverGo.CountOf("L2"));
+        Assert.Equal(new BatchRunnerResult(Skipped: 0, Created: 1, Existing: 0, Failed: 1), result);
     }
 
     [Fact]
