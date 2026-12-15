@@ -1,0 +1,39 @@
+[
+  {
+    "type": "CUSTOMER",
+    "englishFirstName": "Jane",
+    "englishLastName": "Sample",
+    "dateOfBirth": "1985-04-12",
+    "gender": "female",
+    "email": "jane.sample@example.com",
+    "telephoneNumber": "+10000000000",
+    "source": "legacy-crm",
+    "identities": [
+      { "type": "passport", "value": "X0000000" }
+    ],
+    "contacts": [
+      { "type": "mobile", "value": "+10000000000" }
+    ],
+    "addresses": [
+      {
+        "type": "home",
+        "fields": [
+          { "type": "street", "value": "1 Example Street" },
+          { "type": "city", "value": "Sampletown" },
+          { "type": "country", "value": "XX" }
+        ]
+      }
+    ],
+    "fields": { "legacyId": "LEGACY-000123", "preferredBranch": "north", "vipTier": 2 }
+  },
+  {
+    "type": "CUSTOMER",
+    "englishFirstName": "John",
+    "englishLastName": "Example",
+    "dateOfBirth": "1990-11-30",
+    "gender": "male",
+    "email": "john.example@example.com",
+    "source": "legacy-crm",
+    "fields": { "legacyId": "LEGACY-000124" }
+  }
+]

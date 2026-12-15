@@ -1,4 +1,10 @@
+using CoverGo.Samples.SalesMigration.Application;
+using CoverGo.Samples.SalesMigration.Application.Batching;
+using CoverGo.Samples.SalesMigration.Application.Individuals;
+using CoverGo.Samples.SalesMigration.Domain.Individuals;
 using CoverGo.Samples.SalesMigration.Infrastructure.Authentication;
+using CoverGo.Samples.SalesMigration.Infrastructure.Batches;
+using CoverGo.Samples.SalesMigration.Infrastructure.Individuals;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
@@ -39,6 +45,36 @@ public static class ServiceCollectionExtensions
             .ConfigureHttpClient(
                 (serviceProvider, client) => client.BaseAddress = serviceProvider.GetRequiredService<IOptions<CoverGoOptions>>().Value.GatewayV2Url,
                 builder => builder.AddHttpMessageHandler<ClientCredentialsHandler>());
+        return services;
+    }
+
+    public static IServiceCollection AddBatchRunner(this IServiceCollection services, IConfiguration configuration)
+    {
+        services.AddOptions<BatchOptions>()
+            .Bind(configuration.GetSection(BatchOptions.SectionName));
+
+        services.AddSingleton<IMigrationLedger, JsonMigrationLedger>();
+        services.AddSingleton<IBatchRunner, BatchRunner>();
+        return services;
+    }
+
+    public static IServiceCollection AddIndividualImport(this IServiceCollection services, IConfiguration configuration, string? filePath)
+    {
+        services.AddOptions<IndividualOptions>()
+            .Bind(configuration.GetSection(IndividualOptions.SectionName));
+
+        if (filePath is null)
+        {
+            services.AddSingleton<IIndividualSource, InCodeIndividualSource>();
+        }
+        else
+        {
+            services.AddSingleton<IIndividualSource>(_ => new JsonIndividualInput(filePath));
+        }
+
+        services.AddSingleton<IIndividualGateway, GatewayIndividualsTarget>();
+        services.AddSingleton<IMigrationRunner, IndividualMigrationRunner>();
+        services.AddSingleton<IndividualBatchHandler>();
         return services;
     }
 }

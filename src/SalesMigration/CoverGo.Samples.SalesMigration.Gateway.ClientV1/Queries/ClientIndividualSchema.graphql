@@ -1,0 +1,7 @@
+query ClientIndividualSchema {
+  dataSchemas(where: { name: "client-individual" }) {
+    list {
+      schema
+    }
+  }
+}

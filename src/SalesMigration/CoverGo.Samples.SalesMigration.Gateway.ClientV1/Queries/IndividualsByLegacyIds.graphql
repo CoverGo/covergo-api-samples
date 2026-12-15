@@ -1,0 +1,8 @@
+query IndividualsByLegacyIds($path: String!, $legacyIds: [scalarValueInput]) {
+  individuals(where: { fields: { path: $path, condition: IN, value: { arrayValue: $legacyIds } } }) {
+    list {
+      id
+      fields
+    }
+  }
+}

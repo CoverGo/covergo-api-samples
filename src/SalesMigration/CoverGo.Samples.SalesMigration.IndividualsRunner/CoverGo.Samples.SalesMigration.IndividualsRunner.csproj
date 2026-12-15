@@ -1,0 +1,18 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Host for the individuals import: startup, configuration and feature registration only. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\CoverGo.Samples.SalesMigration.Infrastructure\CoverGo.Samples.SalesMigration.Infrastructure.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Extensions.Hosting" />
+  </ItemGroup>
+  <ItemGroup>
+    <None Update="appsettings.json" CopyToOutputDirectory="PreserveNewest" />
+    <None Update="individuals.sample.json" CopyToOutputDirectory="PreserveNewest" />
+    <!-- Shared by every SalesMigration runner, and git-ignored: copied only when present. -->
+    <None Include="..\appsettings.Development.json" Link="appsettings.Development.json" CopyToOutputDirectory="PreserveNewest" Condition="Exists('..\appsettings.Development.json')" />
+  </ItemGroup>
+</Project>
