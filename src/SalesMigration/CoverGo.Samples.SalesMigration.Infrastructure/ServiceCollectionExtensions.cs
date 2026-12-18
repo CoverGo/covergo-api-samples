@@ -1,9 +1,12 @@
 using CoverGo.Samples.SalesMigration.Application;
 using CoverGo.Samples.SalesMigration.Application.Batching;
+using CoverGo.Samples.SalesMigration.Application.Companies;
 using CoverGo.Samples.SalesMigration.Application.Individuals;
+using CoverGo.Samples.SalesMigration.Domain.Companies;
 using CoverGo.Samples.SalesMigration.Domain.Individuals;
 using CoverGo.Samples.SalesMigration.Infrastructure.Authentication;
 using CoverGo.Samples.SalesMigration.Infrastructure.Batches;
+using CoverGo.Samples.SalesMigration.Infrastructure.Companies;
 using CoverGo.Samples.SalesMigration.Infrastructure.Individuals;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -75,6 +78,27 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<IIndividualGateway, GatewayIndividualsTarget>();
         services.AddSingleton<IMigrationRunner, IndividualMigrationRunner>();
         services.AddSingleton<IndividualBatchHandler>();
+        return services;
+    }
+
+    public static IServiceCollection AddCompaniesImport(this IServiceCollection services, IConfiguration configuration,
+        string? filePath)
+    {
+        services.AddOptions<CompaniesOptions>()
+            .Bind(configuration.GetSection(CompaniesOptions.SectionName));
+
+        if (filePath is null)
+        {
+            services.AddSingleton<ICompanySource, InCodeCompanySource>();
+        }
+        else
+        {
+            services.AddSingleton<ICompanySource>(_ => new JsonCompanyInput(filePath));
+        }
+
+        services.AddSingleton<ICompanyGateway, GatewayCompaniesTarget>();
+        services.AddSingleton<IMigrationRunner, CompanyMigrationRunner>();
+        services.AddSingleton<CompanyBatchHandler>();
         return services;
     }
 }

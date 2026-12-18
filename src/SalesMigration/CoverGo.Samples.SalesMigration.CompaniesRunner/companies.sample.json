@@ -1,0 +1,34 @@
+[
+  {
+    "type": "CUSTOMER",
+    "registrationNumber": "REG-0000123",
+    "natureOfBusiness": "Sample manufacturing",
+    "email": "contact@example.com",
+    "telephoneNumber": "+10000000000",
+    "source": "legacy-crm",
+    "identities": [
+      { "type": "taxId", "value": "TAX-0000000" }
+    ],
+    "contacts": [
+      { "type": "office", "value": "+10000000000" }
+    ],
+    "addresses": [
+      {
+        "type": "office",
+        "fields": [
+          { "type": "street", "value": "1 Example Street" },
+          { "type": "city", "value": "Sampletown" },
+          { "type": "country", "value": "XX" }
+        ]
+      }
+    ],
+    "fields": { "legacyId": "LEGACY-C000123", "industryCode": "sample", "employeeCount": 50 }
+  },
+  {
+    "type": "LEAD",
+    "registrationNumber": "REG-0000124",
+    "email": "hello@example.org",
+    "source": "legacy-crm",
+    "fields": { "legacyId": "LEGACY-C000124" }
+  }
+]

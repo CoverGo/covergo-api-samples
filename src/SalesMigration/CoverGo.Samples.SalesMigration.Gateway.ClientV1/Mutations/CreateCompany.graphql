@@ -1,0 +1,12 @@
+mutation CreateCompany($input: createCompanyInput!) {
+  createCompany(createCompanyInput: $input) {
+    createdStatus {
+      id
+    }
+    errors
+    errors_2 {
+      code
+      message
+    }
+  }
+}

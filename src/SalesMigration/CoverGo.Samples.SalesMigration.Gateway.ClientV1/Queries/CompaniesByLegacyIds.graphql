@@ -1,0 +1,8 @@
+query CompaniesByLegacyIds($path: String!, $legacyIds: [scalarValueInput]) {
+  companies(where: { fields: { path: $path, condition: IN, value: { arrayValue: $legacyIds } } }) {
+    list {
+      id
+      fields
+    }
+  }
+}
