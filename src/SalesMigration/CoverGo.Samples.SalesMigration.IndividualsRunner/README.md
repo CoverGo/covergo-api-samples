@@ -28,6 +28,9 @@ sources. Each row becomes an `Individual`; `individuals.sample.json` shows the s
   `fields.legacyId` unless `Individuals:LegacyIdField` says otherwise: a key, or a dotted path such
   as `legacy.id` for `{ "legacy": { "id": "…" } }`. Set it before the first run and never change
   it, because individuals already created are only found under the path they were created with.
+  The legacy id must be a JSON string, such as `"123"` rather than `123`. CoverGo never matches a
+  string against a stored number, so a numeric id couldn't be found again; such a row fails as
+  having no legacy id.
 - **`internalCode` is never sent.** CoverGo assigns it on create.
 - **Identity, contact and address types are configured per tenant.** Use the values your
   tenant defines; `passport`, `mobile` and `home` in the sample file are examples.

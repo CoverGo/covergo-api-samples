@@ -13,7 +13,9 @@ public static class FieldPath
             node = (node as JsonObject)?[key];
         }
 
-        return node?.ToString();
+        // Only a JSON string counts
+        // The lookup sends legacy ids as strings, and CoverGo never matches a string against a stored number
+        return node is JsonValue value && value.TryGetValue<string>(out var text) ? text : null;
     }
 
     public static void Write(JsonObject fields, string path, string value)
