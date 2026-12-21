@@ -10,7 +10,7 @@
     <PackageVersion Include="Microsoft.Extensions.Options.DataAnnotations" Version="10.0.15" />
     <PackageVersion Include="Polly.Core" Version="8.9.1" />
     <!-- Keep in step with strawberryshake.tools in dotnet-tools.json. -->
-    <PackageVersion Include="StrawberryShake.Server" Version="16.7.8" />
+    <PackageVersion Include="StrawberryShake.Server" Version="16.8.3" />
     <PackageVersion Include="xunit.v3" Version="4.0.3" />
   </ItemGroup>
 </Project>
