@@ -4,7 +4,7 @@ using CoverGo.Samples.SalesMigration.Domain.Companies;
 
 namespace CoverGo.Samples.SalesMigration.Infrastructure.Companies;
 
-// A sample source that build a company from a supplied JSON mirroring the mutation's input structure
+// A sample source that builds a company from a supplied JSON mirroring the mutation's input structure
 internal sealed class JsonCompanyInput(string filePath) : ICompanySource
 {
     private static readonly JsonSerializerOptions SerializerOptions = new(JsonSerializerDefaults.Web);

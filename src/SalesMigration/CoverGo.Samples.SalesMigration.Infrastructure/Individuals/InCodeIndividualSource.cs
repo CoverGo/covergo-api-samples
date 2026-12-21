@@ -6,7 +6,7 @@ using Microsoft.Extensions.Options;
 
 namespace CoverGo.Samples.SalesMigration.Infrastructure.Individuals;
 
-// A sample source that build an individual in code
+// A sample source that builds an individual in code
 internal sealed class InCodeIndividualSource(IIndividualGateway gateway, IOptions<IndividualOptions> individualOptions) : IIndividualSource
 {
     public async IAsyncEnumerable<Individual> ReadAsync([EnumeratorCancellation] CancellationToken cancellationToken)

@@ -7,7 +7,7 @@ using Microsoft.Extensions.Options;
 
 namespace CoverGo.Samples.SalesMigration.Infrastructure.Companies;
 
-// A sample source that build a company in code
+// A sample source that builds a company in code
 internal sealed class InCodeCompanySource(ICompanyGateway gateway, IOptions<CompaniesOptions> companiesOptions) : ICompanySource
 {
     public async IAsyncEnumerable<Company> ReadAsync([EnumeratorCancellation] CancellationToken cancellationToken)
