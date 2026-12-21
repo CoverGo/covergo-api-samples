@@ -1,5 +1,5 @@
 using System.Text.Json.Nodes;
-using CoverGo.Samples.SalesMigration.Application;
+using CoverGo.Samples.SalesMigration.Application.Batching;
 using CoverGo.Samples.SalesMigration.Application.Companies;
 using CoverGo.Samples.SalesMigration.Domain.Companies;
 using CoverGo.Samples.SalesMigration.Infrastructure;
@@ -17,7 +17,7 @@ public sealed class CompanyImportTests
     private static CancellationToken CancellationToken => TestContext.Current.CancellationToken;
 
     [Fact]
-    public async Task Running_the_import_twice_creates_each_company_exactly_once()
+    public async Task Re_running_the_import_never_creates_a_company_twice()
     {
         var configuration = new ConfigurationBuilder().AddEnvironmentVariables().Build();
         Assert.SkipWhen(
@@ -36,25 +36,32 @@ public sealed class CompanyImportTests
         }).ToList();
         var legacyIds = companies.Select(company => company.Fields!["legacyId"]!.ToString()).ToList();
 
-        // Two hosts, as two separate runs of the program would be.
-        await RunImportAsync(companies);
-        await RunImportAsync(companies);
+        // Separate hosts, as separate runs of the program would be. The second run finds every row in the ledger;
+        // the third runs as if the ledger file were lost, so only the lookup in CoverGo can stop it creating them again.
+        Assert.Equal(new BatchRunnerResult(Skipped: 0, Created: 5, Existing: 0, Failed: 0), await RunImportAsync(companies));
+        Assert.Equal(new BatchRunnerResult(Skipped: 5, Created: 0, Existing: 0, Failed: 0), await RunImportAsync(companies));
+        Assert.Equal(new BatchRunnerResult(Skipped: 0, Created: 0, Existing: 5, Failed: 0), await RunImportAsync(companies, withoutLedger: true));
 
         using var host = BuildHost(companies);
         var found = await host.Services.GetRequiredService<ICompanyGateway>().FindIdsByLegacyIdsAsync(legacyIds, CancellationToken);
         Assert.All(legacyIds, legacyId => Assert.Single(found[legacyId]));
     }
 
-    private static async Task RunImportAsync(IReadOnlyList<Company> companies)
+    // What CompanyMigrationRunner does, returning the counts it would log.
+    private static async Task<BatchRunnerResult> RunImportAsync(IReadOnlyList<Company> companies, bool withoutLedger = false)
     {
-        using var host = BuildHost(companies);
+        using var host = BuildHost(companies, withoutLedger);
         await host.StartAsync(CancellationToken);
-        await host.Services.GetRequiredService<IMigrationRunner>().RunAsync(CancellationToken);
+        var result = await host.Services.GetRequiredService<IBatchRunner>().RunAsync(
+            host.Services.GetRequiredService<ICompanySource>().ReadAsync(CancellationToken),
+            host.Services.GetRequiredService<CompanyBatchHandler>(),
+            CancellationToken);
         await host.StopAsync(CancellationToken);
+        return result;
     }
 
     // The same registration as the runner's Program.cs, with the source swapped for the synthetic companies.
-    private static IHost BuildHost(IReadOnlyList<Company> companies)
+    private static IHost BuildHost(IReadOnlyList<Company> companies, bool withoutLedger = false)
     {
         var builder = Host.CreateApplicationBuilder(new HostApplicationBuilderSettings { ContentRootPath = AppContext.BaseDirectory });
         builder.Services
@@ -63,11 +70,25 @@ public sealed class CompanyImportTests
             .AddBatchRunner(builder.Configuration)
             .AddCompaniesImport(builder.Configuration, filePath: null);
         builder.Services.AddSingleton<ICompanySource>(new ListSource(companies));
+        if (withoutLedger)
+        {
+            builder.Services.AddSingleton<IMigrationLedger>(new EmptyLedger());
+        }
+
         return builder.Build();
     }
 
     private sealed class ListSource(IReadOnlyList<Company> companies) : ICompanySource
     {
         public IAsyncEnumerable<Company> ReadAsync(CancellationToken cancellationToken) => companies.ToAsyncEnumerable();
+    }
+
+    // Stands in for a deleted ledger file without touching the real one.
+    private sealed class EmptyLedger : IMigrationLedger
+    {
+        public Task WriteAsync(string entity, LedgerEntry entry, CancellationToken cancellationToken) => Task.CompletedTask;
+
+        public Task<IReadOnlyDictionary<string, string>> ReadAsync(string entity, CancellationToken cancellationToken) =>
+            Task.FromResult<IReadOnlyDictionary<string, string>>(new Dictionary<string, string>());
     }
 }
