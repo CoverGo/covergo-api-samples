@@ -40,5 +40,5 @@ jobs:
         uses: ./.github/actions/build-test
         with:
           base: ${{ github.base_ref }}
-        # The integration tests skip themselves without the CoverGo__* settings, and CI doesn't pass them: each run
-        # creates records in a CoverGo test tenant that can't be deleted. Running them on demand is tracked in #24.
+        # The integration tests skip themselves without the CoverGo__* settings, and CI doesn't pass them yet: each run
+        # leaves records behind in a CoverGo test tenant. #24 makes them clean up after themselves and turns them on.
