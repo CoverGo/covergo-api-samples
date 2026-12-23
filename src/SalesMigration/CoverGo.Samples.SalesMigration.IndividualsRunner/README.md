@@ -53,7 +53,8 @@ file names your tenant and holds your legacy ids.
 
 On the next run:
 
-1. A legacy id already in the ledger is skipped.
+1. A legacy id already in the ledger is skipped, unless its record was reverted or a revert stopped
+   while deleting it.
 2. The rest are looked up, N at a time. One match is recorded as existing. Several matches are
    reported and left alone, since creating another would add to the duplicates.
 3. Only legacy ids CoverGo doesn't have are created.
@@ -62,6 +63,64 @@ The lookup also covers a run that stopped between a create and its ledger write,
 ledger.
 
 A legacy id that repeats an earlier row in the same source is reported and skipped.
+
+## Reverting an import
+
+Each import has a batch id: 1 for the first import in a ledger, then one more than the highest the
+ledger holds. The import logs it when it starts and stores it with every ledger entry it writes. Pass
+it back to undo that import, from the directory that holds the ledger:
+
+```bash
+# shows what would be deleted and what would be kept, and changes nothing
+dotnet run --project src/SalesMigration/CoverGo.Samples.SalesMigration.IndividualsRunner -- --revert <batch id>
+
+# deletes it
+dotnet run --project src/SalesMigration/CoverGo.Samples.SalesMigration.IndividualsRunner -- --revert <batch id> --apply
+```
+
+**A delete can't be undone.** Importing the row again creates a new individual with a new id, and any
+edits made since the import are lost.
+
+Before you revert:
+
+- **Make sure the import didn't overlap another one.** Two imports of individuals running at the same time
+  from the same directory can get the same batch id, and reverting it deletes what both created.
+- **Check that the tenant has the claims service.** The revert looks for claims, and without the
+  service every lookup fails and nothing is deleted.
+
+Only individuals the ledger says that import created are considered, never ones it found already
+existing. CoverGo deletes an individual without checking what refers to it, so the revert checks first
+and keeps, with the reason logged, any individual that:
+
+- is the main holder of a policy, or insured on one
+- is the main holder of a case
+- is the claimant of a claim
+- is related to other records
+- has a login
+
+The revert is meant for a fresh import. It doesn't check every way a record can be used, so on an
+environment already in use, check the records yourself first.
+
+The client needs `deleteIndividuals` or `writeIndividuals`, and read access to individuals. Without
+`readPolicies`, `readCases`, `readClaims` and `readLogins`, the checks above can miss something,
+because CoverGo leaves out what the client may not read.
+
+A deleted individual is marked as reverted in the ledger. Running the same revert again leaves it
+alone, and the next import creates it again.
+
+An individual the lookup doesn't return is reported as not found and stays unmarked, because CoverGo
+also leaves out records your client may not read. If you know it was deleted, remove its lines from
+the ledger, or the next import skips it. The exception is a record an earlier revert started to
+delete without learning the outcome, for example because it was stopped: running the revert again
+marks it as reverted, and the next import looks it up and creates it again if it's gone.
+
+Some records are never reverted, because the ledger can't confirm which import created them:
+
+- entries written before the ledger stored batch ids
+- an individual CoverGo created although the call failed or timed out: the retry finds it by legacy id
+  and records it as existing
+- an individual whose import stopped between the create and the ledger write, which the next run
+  records as existing
 
 ## Concurrency and retries
 

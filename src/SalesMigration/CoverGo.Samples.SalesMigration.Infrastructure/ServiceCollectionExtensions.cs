@@ -2,12 +2,14 @@ using CoverGo.Samples.SalesMigration.Application;
 using CoverGo.Samples.SalesMigration.Application.Batching;
 using CoverGo.Samples.SalesMigration.Application.Companies;
 using CoverGo.Samples.SalesMigration.Application.Individuals;
+using CoverGo.Samples.SalesMigration.Application.Reverting;
 using CoverGo.Samples.SalesMigration.Domain.Companies;
 using CoverGo.Samples.SalesMigration.Domain.Individuals;
 using CoverGo.Samples.SalesMigration.Infrastructure.Authentication;
 using CoverGo.Samples.SalesMigration.Infrastructure.Batches;
 using CoverGo.Samples.SalesMigration.Infrastructure.Companies;
 using CoverGo.Samples.SalesMigration.Infrastructure.Individuals;
+using CoverGo.Samples.SalesMigration.Infrastructure.Reverting;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
@@ -99,6 +101,33 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<ICompanyGateway, GatewayCompaniesTarget>();
         services.AddSingleton<IMigrationRunner, CompanyMigrationRunner>();
         services.AddSingleton<CompanyBatchHandler>();
+        return services;
+    }
+
+    public static IServiceCollection AddIndividualsRevert(this IServiceCollection services, int batchId, bool apply)
+    {
+        services.AddSingleton<IRevertGateway, GatewayIndividualsRevert>();
+        return services.AddRevertRunner(batchId, apply);
+    }
+
+    public static IServiceCollection AddCompaniesRevert(this IServiceCollection services, int batchId, bool apply)
+    {
+        services.AddSingleton<IRevertGateway, GatewayCompaniesRevert>();
+        return services.AddRevertRunner(batchId, apply);
+    }
+
+    private static IServiceCollection AddRevertRunner(this IServiceCollection services, int batchId, bool apply)
+    {
+        services.AddOptions<RevertOptions>()
+            .Configure(options =>
+            {
+                options.BatchId = batchId;
+                options.Apply = apply;
+            })
+            .ValidateDataAnnotations()
+            .ValidateOnStart();
+
+        services.AddSingleton<IRevertRunner, RevertRunner>();
         return services;
     }
 }

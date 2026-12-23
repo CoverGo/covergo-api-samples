@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using CoverGo.Samples.SalesMigration.Application.Batching;
 using Microsoft.Extensions.Options;
 
@@ -7,6 +8,8 @@ namespace CoverGo.Samples.SalesMigration.Infrastructure.Batches;
 // One JSON-lines file per entity and tenant, e.g. ledger.individuals.localhost_covergo_test_01.json
 public sealed class JsonMigrationLedger(IOptions<CoverGoOptions> options) : IMigrationLedger, IAsyncDisposable
 {
+    private static readonly JsonSerializerOptions _json = new() { Converters = { new JsonStringEnumConverter() } };
+
     private readonly string _tenant = TenantOf(options.Value.TokenEndpoint);
     private readonly Dictionary<string, StreamWriter> _writers = [];
     private readonly SemaphoreSlim _semaphore = new(1, 1);
@@ -22,7 +25,7 @@ public sealed class JsonMigrationLedger(IOptions<CoverGoOptions> options) : IMig
                 _writers[entity] = writer;
             }
 
-            await writer.WriteLineAsync(JsonSerializer.Serialize(entry).AsMemory(), cancellationToken);
+            await writer.WriteLineAsync(JsonSerializer.Serialize(entry, _json).AsMemory(), cancellationToken);
             await writer.FlushAsync(cancellationToken);
         }
         finally
@@ -33,7 +36,26 @@ public sealed class JsonMigrationLedger(IOptions<CoverGoOptions> options) : IMig
 
     public async Task<IReadOnlyDictionary<string, string>> ReadAsync(string entity, CancellationToken cancellationToken)
     {
-        var entries = new Dictionary<string, string>();
+        var mapped = new Dictionary<string, string>();
+        foreach (var entry in await ReadEntriesAsync(entity, cancellationToken))
+        {
+            // After an unfinished delete the record may be gone, so the import has to look it up again
+            if (entry.Result is LedgerResult.Reverting or LedgerResult.Reverted)
+            {
+                mapped.Remove(entry.LegacyId);
+            }
+            else
+            {
+                mapped[entry.LegacyId] = entry.CoverGoId;
+            }
+        }
+
+        return mapped;
+    }
+
+    public async Task<IReadOnlyList<LedgerEntry>> ReadEntriesAsync(string entity, CancellationToken cancellationToken)
+    {
+        var entries = new List<LedgerEntry>();
         var fileName = FileNameFor(entity);
         if (!File.Exists(fileName))
         {
@@ -42,8 +64,7 @@ public sealed class JsonMigrationLedger(IOptions<CoverGoOptions> options) : IMig
 
         await foreach (var line in File.ReadLinesAsync(fileName, cancellationToken))
         {
-            var entry = JsonSerializer.Deserialize<LedgerEntry>(line)!;
-            entries[entry.LegacyId] = entry.CoverGoId;
+            entries.Add(JsonSerializer.Deserialize<LedgerEntry>(line, _json)!);
         }
 
         return entries;

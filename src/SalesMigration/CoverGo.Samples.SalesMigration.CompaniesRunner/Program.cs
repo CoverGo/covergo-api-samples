@@ -1,5 +1,7 @@
 using CoverGo.Samples.SalesMigration.Application;
+using CoverGo.Samples.SalesMigration.Application.Reverting;
 using CoverGo.Samples.SalesMigration.Infrastructure;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 
@@ -14,13 +16,25 @@ var builder = Host.CreateApplicationBuilder(new HostApplicationBuilderSettings
 //   dotnet run                       reads companies.sample.json
 //   dotnet run -- --source <path>    reads a different extract
 //   dotnet run -- --in-code          builds one company in code instead
+//   dotnet run -- --revert <batch id>            shows what reverting that import would delete
+//   dotnet run -- --revert <batch id> --apply    deletes it
 var filePath = args.Contains("--in-code") ? null : builder.Configuration["source"] ?? Path.Combine(AppContext.BaseDirectory, "companies.sample.json");
 
 builder.Services
     .AddCoverGoAuthentication(builder.Configuration)
     .AddGatewayV1()
-    .AddBatchRunner(builder.Configuration)
-    .AddCompaniesImport(builder.Configuration, filePath);
+    .AddBatchRunner(builder.Configuration);
+
+var isRevert = args.Any(arg => arg.StartsWith("--revert", StringComparison.OrdinalIgnoreCase));
+if (isRevert)
+{
+    var batchId = builder.Configuration.GetValue<int>("revert");
+    builder.Services.AddCompaniesRevert(batchId, args.Contains("--apply"));
+}
+else
+{
+    builder.Services.AddCompaniesImport(builder.Configuration, filePath);
+}
 
 using var host = builder.Build();
 
@@ -28,7 +42,13 @@ using var host = builder.Build();
 await host.StartAsync();
 
 var lifetime = host.Services.GetRequiredService<IHostApplicationLifetime>();
-var migrationRunner = host.Services.GetRequiredService<IMigrationRunner>();
-await migrationRunner.RunAsync(lifetime.ApplicationStopping);
+if (isRevert)
+{
+    await host.Services.GetRequiredService<IRevertRunner>().RunAsync(lifetime.ApplicationStopping);
+}
+else
+{
+    await host.Services.GetRequiredService<IMigrationRunner>().RunAsync(lifetime.ApplicationStopping);
+}
 
 await host.StopAsync();
