@@ -24,6 +24,16 @@ public sealed class IndividualBatchHandlerTests
     }
 
     [Fact]
+    public void A_legacy_id_that_is_not_a_JSON_string_is_treated_as_missing()
+    {
+        var handler = Handler();
+
+        Assert.Null(handler.LegacyIdOf(new Individual { Fields = new JsonObject { ["legacyId"] = 123 } }));
+        Assert.Null(handler.LegacyIdOf(new Individual { Fields = JsonNode.Parse("""{"legacyId":123}""")!.AsObject() }));
+        Assert.Null(handler.LegacyIdOf(new Individual { Fields = new JsonObject { ["legacyId"] = true } }));
+    }
+
+    [Fact]
     public async Task Lookups_and_creates_go_to_the_individuals_gateway()
     {
         var handler = Handler();

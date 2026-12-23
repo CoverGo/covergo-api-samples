@@ -45,7 +45,7 @@ public sealed class BatchRunner(IMigrationLedger ledger, IOptions<BatchOptions> 
             if (legacyId is null)
             {
                 Interlocked.Increment(ref counts.Failed);
-                logger.LogError("{Entity} row {Row}: missing legacy id", handler.Entity, row);
+                logger.LogError("{Entity} row {Row}: missing legacy id, or it isn't a JSON string", handler.Entity, row);
                 continue;
             }
 

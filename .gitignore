@@ -458,6 +458,10 @@ secrets.json
 schema.downloaded.graphql
 schema.full.graphql
 
+# Migration ledgers. A run writes one per entity and tenant to the working directory; the
+# file name holds the auth host and tenant, and the content holds legacy and CoverGo ids.
+ledger.*.json
+
 # Editors and OS beyond what the preset covers.
 .vscode/
 .idea/

@@ -4,7 +4,7 @@ using CoverGo.Samples.SalesMigration.Domain.Individuals;
 
 namespace CoverGo.Samples.SalesMigration.Infrastructure.Individuals;
 
-// A sample source that build an individual from a supplied JSON mirroring the mutation's input structure
+// A sample source that builds an individual from a supplied JSON mirroring the mutation's input structure
 internal sealed class JsonIndividualInput(string filePath) : IIndividualSource
 {
     private static readonly JsonSerializerOptions SerializerOptions = new(JsonSerializerDefaults.Web);
