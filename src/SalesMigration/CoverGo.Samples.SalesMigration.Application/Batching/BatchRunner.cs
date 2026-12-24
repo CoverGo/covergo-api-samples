@@ -15,13 +15,17 @@ public sealed class BatchRunner(IMigrationLedger ledger, IOptions<BatchOptions> 
     {
         var counts = new Counts();
 
+        var entries = await ledger.ReadEntriesAsync(handler.Entity, cancellationToken);
+        var batchId = entries.Select(entry => entry.BatchId).DefaultIfEmpty().Max() + 1;
+        logger.LogInformation("{Entity} import started, batch id {BatchId}", handler.Entity, batchId);
+
         var alreadyMapped = await ledger.ReadAsync(handler.Entity, cancellationToken);
         var retries = new RetryPipelines(BuildLookupRetry(handler.Entity), BuildRowRetry());
 
         await Parallel.ForEachAsync(
             LoadBatchForImportAsync(records, handler, alreadyMapped, counts, cancellationToken),
             new ParallelOptions { MaxDegreeOfParallelism = _settings.MaxDegreeOfParallelism, CancellationToken = cancellationToken },
-            async (batch, ct) => await ImportBatchAsync(batch, handler, retries, counts, ct));
+            async (batch, ct) => await ImportBatchAsync(batch, batchId, handler, retries, counts, ct));
 
         return new BatchRunnerResult(counts.Skipped, counts.Created, counts.Existing, counts.Failed);
     }
@@ -80,6 +84,7 @@ public sealed class BatchRunner(IMigrationLedger ledger, IOptions<BatchOptions> 
     // Rows without a mapping are queried back by legacy id before any create, which also covers a crash between a create and its ledger write
     private async Task ImportBatchAsync<TRecord>(
         IReadOnlyCollection<Row<TRecord>> batch,
+        int batchId,
         IBatchHandler<TRecord> handler,
         RetryPipelines retryPipelines,
         Counts counts,
@@ -110,7 +115,8 @@ public sealed class BatchRunner(IMigrationLedger ledger, IOptions<BatchOptions> 
                     continue;
                 }
 
-                await ledger.WriteAsync(handler.Entity, new LedgerEntry(row.LegacyId, result.Id), cancellationToken);
+                var ledgerResult = result.Created ? LedgerResult.Created : LedgerResult.Existing;
+                await ledger.WriteAsync(handler.Entity, new LedgerEntry(row.LegacyId, result.Id, batchId, ledgerResult), cancellationToken);
 
                 // Counted only once mapped, so a failed ledger write counts the row as failed and nothing else
                 if (result.Created)
