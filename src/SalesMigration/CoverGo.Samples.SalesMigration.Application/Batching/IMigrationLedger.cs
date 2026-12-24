@@ -16,11 +16,9 @@ public sealed record LedgerEntry(string LegacyId, string CoverGoId, int BatchId,
 
 public enum LedgerResult
 {
-    Existing,
-    Created,
-    // A delete was about to be sent; as the latest entry, its outcome is unknown
-    Reverting,
-    // Still in CoverGo after a delete was started
-    Kept,
-    Reverted
+    Existing = 0,
+    Created = 1,
+    Reverting = 2,
+    Kept = 3,
+    Reverted = 4
 }

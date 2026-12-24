@@ -10,6 +10,8 @@ internal sealed class InMemoryLedger : IMigrationLedger
 
     public int LastBatchId => _entries.Last(entry => entry.Result == LedgerResult.Created).BatchId;
 
+    public IEnumerable<int> CreatedBatchIds => _entries.Where(entry => entry.Result == LedgerResult.Created).Select(entry => entry.BatchId).Distinct();
+
     public Task WriteAsync(string entity, LedgerEntry entry, CancellationToken cancellationToken)
     {
         _entries.Enqueue(entry);

@@ -20,17 +20,16 @@ var builder = Host.CreateApplicationBuilder(new HostApplicationBuilderSettings
 //   dotnet run -- --revert <batch id> --apply    deletes it
 var filePath = args.Contains("--in-code") ? null : builder.Configuration["source"] ?? Path.Combine(AppContext.BaseDirectory, "individuals.sample.json");
 
-// Decided by the argument itself, so a missing batch id stops the run instead of starting an import
-var revert = args.Any(arg => arg.StartsWith("--revert", StringComparison.OrdinalIgnoreCase));
-
 builder.Services
     .AddCoverGoAuthentication(builder.Configuration)
     .AddGatewayV1()
     .AddBatchRunner(builder.Configuration);
 
+var revert = args.Any(arg => arg.StartsWith("--revert"));
 if (revert)
 {
-    builder.Services.AddIndividualsRevert(builder.Configuration.GetValue<int>("revert"), args.Contains("--apply"));
+    var batchId = builder.Configuration.GetValue<int>("revert");
+    builder.Services.AddIndividualsRevert(batchId, args.Contains("--apply"));
 }
 else
 {
@@ -45,7 +44,8 @@ await host.StartAsync();
 var lifetime = host.Services.GetRequiredService<IHostApplicationLifetime>();
 if (revert)
 {
-    await host.Services.GetRequiredService<IRevertRunner>().RunAsync(lifetime.ApplicationStopping);
+    var completed = await host.Services.GetRequiredService<IRevertRunner>().RunAsync(lifetime.ApplicationStopping);
+    Environment.ExitCode = completed ? 0 : 1;
 }
 else
 {

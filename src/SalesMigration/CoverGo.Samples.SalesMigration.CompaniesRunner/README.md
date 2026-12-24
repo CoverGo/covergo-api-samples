@@ -85,6 +85,8 @@ Before you revert:
 
 - **Make sure the import didn't overlap another one.** Two imports of companies running at the same time
   from the same directory can get the same batch id, and reverting it deletes what both created.
+- **Don't run an import of companies at the same time.** It can record a row as existing just before the
+  revert deletes it, and later imports then skip that row.
 - **Check that the tenant has the claims service.** The revert looks for claims, and without the
   service every lookup fails and nothing is deleted.
 
@@ -113,6 +115,9 @@ also leaves out records your client may not read. If you know it was deleted, re
 the ledger, or the next import skips it. The exception is a record an earlier revert started to
 delete without learning the outcome, for example because it was stopped: running the revert again
 marks it as reverted, and the next import looks it up and creates it again if it's gone.
+
+The program exits with code 1 if a record failed or wasn't found. Records it kept on purpose don't
+count as a failure.
 
 Some records are never reverted, because the ledger can't confirm which import created them:
 

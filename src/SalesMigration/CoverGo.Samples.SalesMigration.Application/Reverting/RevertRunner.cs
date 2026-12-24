@@ -17,7 +17,7 @@ public sealed class RevertRunner(
     private readonly BatchOptions _settings = batchOptions.Value;
     private readonly RevertOptions _revert = revertOptions.Value;
 
-    public async Task RunAsync(CancellationToken cancellationToken)
+    public async Task<bool> RunAsync(CancellationToken cancellationToken)
     {
         var ledgerEntries = await ledger.ReadEntriesAsync(gateway.Entity, cancellationToken);
         var revertedIds = ledgerEntries.Where(entry => entry.Result == LedgerResult.Reverted).Select(entry => entry.CoverGoId).ToHashSet();
@@ -28,21 +28,29 @@ public sealed class RevertRunner(
         if (created.Count == 0)
         {
             logger.LogWarning("{Entity} batch {BatchId}: the ledger has no created records left to revert", gateway.Entity, _revert.BatchId);
-            return;
+            return true;
         }
 
         var counts = new Counts();
         var retry = BuildRetry();
-        await Parallel.ForEachAsync(
-            created.Chunk(_settings.BatchSize),
-            new ParallelOptions { MaxDegreeOfParallelism = _settings.MaxDegreeOfParallelism, CancellationToken = cancellationToken },
-            async (batch, ct) => await RevertBatchAsync(batch, startedIds, retry, counts, ct));
+        try
+        {
+            await Parallel.ForEachAsync(
+                created.Chunk(_settings.BatchSize),
+                new ParallelOptions { MaxDegreeOfParallelism = _settings.MaxDegreeOfParallelism, CancellationToken = cancellationToken },
+                async (batch, ct) => await RevertBatchAsync(batch, startedIds, retry, counts, ct));
+        }
+        finally
+        {
+            // Also when stopped, because the records deleted until then can't be brought back
+            logger.LogInformation(
+                _revert.Apply
+                    ? "{Entity} batch {BatchId} revert {State}: {Reverted} reverted, {Missing} not found, {Skipped} skipped, {Failed} failed"
+                    : "{Entity} batch {BatchId} revert preview {State}, nothing was deleted: {Reverted} to revert, {Missing} not found, {Skipped} to skip, {Failed} failed",
+                gateway.Entity, _revert.BatchId, cancellationToken.IsCancellationRequested ? "stopped" : "finished", counts.Reverted, counts.Missing, counts.Skipped, counts.Failed);
+        }
 
-        logger.LogInformation(
-            _revert.Apply
-                ? "{Entity} batch {BatchId} revert finished: {Reverted} reverted, {Missing} not found, {Skipped} skipped, {Failed} failed"
-                : "{Entity} batch {BatchId} revert preview, nothing was deleted: {Reverted} to revert, {Missing} not found, {Skipped} to skip, {Failed} failed",
-            gateway.Entity, _revert.BatchId, counts.Reverted, counts.Missing, counts.Skipped, counts.Failed);
+        return counts.Failed == 0 && counts.Missing == 0;
     }
 
     private async Task RevertBatchAsync(IReadOnlyCollection<LedgerEntry> batch, IReadOnlySet<string> startedIds, ResiliencePipeline retry, Counts counts, CancellationToken cancellationToken)
@@ -96,6 +104,11 @@ public sealed class RevertRunner(
             {
                 reasons = await DeleteAsync(entry.CoverGoId, retry, cancellationToken);
             }
+            catch (DeleteRejectedException)
+            {
+                await ledger.WriteAsync(gateway.Entity, entry with { Result = LedgerResult.Kept }, cancellationToken);
+                throw;
+            }
             catch (Exception) when (!cancellationToken.IsCancellationRequested)
             {
                 // The error doesn't say whether the delete went through, so only a record found again is known to be kept.
@@ -143,7 +156,6 @@ public sealed class RevertRunner(
                 if (!firstAttempt)
                 {
                     var candidate = (await gateway.FindByIdsAsync([id], token)).GetValueOrDefault(id);
-                    // Accepted risk: a client that loses read access between a rejected delete and its retry also ends up here
                     if (candidate is null)
                     {
                         return [];
@@ -160,7 +172,7 @@ public sealed class RevertRunner(
                 var errors = await gateway.DeleteAsync(id, token);
                 if (errors.Count > 0)
                 {
-                    throw new InvalidOperationException($"CoverGo rejected the delete: {string.Join("; ", errors)}");
+                    throw new DeleteRejectedException($"CoverGo rejected the delete: {string.Join("; ", errors)}");
                 }
 
                 return [];
@@ -177,7 +189,8 @@ public sealed class RevertRunner(
                 Delay = TimeSpan.FromSeconds(_settings.DelayPeriod),
                 BackoffType = DelayBackoffType.Exponential,
                 UseJitter = true,
-                ShouldHandle = args => ValueTask.FromResult(args.Outcome.Exception is not null && !args.Context.CancellationToken.IsCancellationRequested),
+                // CoverGo would reject the same delete again
+                ShouldHandle = args => ValueTask.FromResult(args.Outcome.Exception is not null and not DeleteRejectedException && !args.Context.CancellationToken.IsCancellationRequested),
                 OnRetry = args =>
                 {
                     logger.LogWarning(args.Outcome.Exception, "{Entity} revert call failed, retry {Attempt} of {RetryAttempts}", gateway.Entity, args.AttemptNumber + 1, _settings.RetryAttempts);
@@ -185,6 +198,8 @@ public sealed class RevertRunner(
                 }
             })
             .Build();
+
+    private sealed class DeleteRejectedException(string message) : Exception(message);
 
     private sealed class Counts
     {

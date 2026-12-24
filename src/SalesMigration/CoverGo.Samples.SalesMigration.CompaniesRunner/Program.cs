@@ -25,8 +25,8 @@ builder.Services
     .AddGatewayV1()
     .AddBatchRunner(builder.Configuration);
 
-var isRevert = args.Any(arg => arg.StartsWith("--revert", StringComparison.OrdinalIgnoreCase));
-if (isRevert)
+var revert = args.Any(arg => arg.StartsWith("--revert"));
+if (revert)
 {
     var batchId = builder.Configuration.GetValue<int>("revert");
     builder.Services.AddCompaniesRevert(batchId, args.Contains("--apply"));
@@ -42,9 +42,10 @@ using var host = builder.Build();
 await host.StartAsync();
 
 var lifetime = host.Services.GetRequiredService<IHostApplicationLifetime>();
-if (isRevert)
+if (revert)
 {
-    await host.Services.GetRequiredService<IRevertRunner>().RunAsync(lifetime.ApplicationStopping);
+    var completed = await host.Services.GetRequiredService<IRevertRunner>().RunAsync(lifetime.ApplicationStopping);
+    Environment.ExitCode = completed ? 0 : 1;
 }
 else
 {

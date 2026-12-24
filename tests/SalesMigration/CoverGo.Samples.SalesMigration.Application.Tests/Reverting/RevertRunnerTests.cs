@@ -1,6 +1,7 @@
 using CoverGo.Samples.SalesMigration.Application.Batching;
 using CoverGo.Samples.SalesMigration.Application.Reverting;
 using CoverGo.Samples.SalesMigration.Application.Tests.Batches;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Xunit;
@@ -66,7 +67,7 @@ public sealed class RevertRunnerTests
         coverGo.Seed(new RevertCandidate("1", hasPolicies, hasCases, hasClaims, hasRelationships, hasLogin));
         await ImportedAsync(coverGo, "2");
 
-        await RevertAsync(coverGo);
+        Assert.True(await RevertAsync(coverGo));
 
         Assert.Equal(["2"], coverGo.Deletes);
         Assert.Equal(["2"], await RevertedAsync());
@@ -79,7 +80,7 @@ public sealed class RevertRunnerTests
         await _ledger.WriteAsync("things", new LedgerEntry("L1", "1", 1, LedgerResult.Created), CancellationToken);
         var coverGo = new FakeRevertGateway();
 
-        await RevertAsync(coverGo);
+        Assert.False(await RevertAsync(coverGo));
 
         Assert.Empty(coverGo.Deletes);
         Assert.Empty(await RevertedAsync());
@@ -139,15 +140,15 @@ public sealed class RevertRunnerTests
     }
 
     [Fact]
-    public async Task A_rejected_delete_fails_alone_after_its_retries_and_is_not_marked_reverted()
+    public async Task A_rejected_delete_fails_alone_without_a_retry_and_is_not_marked_reverted()
     {
         var coverGo = new FakeRevertGateway { Rejected = ["1"] };
         await ImportedAsync(coverGo, "1");
         await ImportedAsync(coverGo, "2");
 
-        await RevertAsync(coverGo);
+        Assert.False(await RevertAsync(coverGo));
 
-        Assert.Equal(3, coverGo.Deletes.Count(id => id == "1"));
+        Assert.Equal(1, coverGo.Deletes.Count(id => id == "1"));
         Assert.Equal(["2"], await RevertedAsync());
     }
 
@@ -155,7 +156,8 @@ public sealed class RevertRunnerTests
     [Fact]
     public async Task A_record_whose_delete_was_rejected_is_not_marked_reverted_once_it_can_not_be_read()
     {
-        var coverGo = new FakeRevertGateway { Rejected = ["1"] };
+        // Even when nothing can be looked up after the rejection
+        var coverGo = new FakeRevertGateway { Rejected = ["1"], LookupsFailAfterDelete = true };
         await ImportedAsync(coverGo, "1");
 
         await RevertAsync(coverGo);
@@ -222,6 +224,18 @@ public sealed class RevertRunnerTests
     }
 
     [Fact]
+    public async Task A_stopped_revert_still_logs_its_totals()
+    {
+        var coverGo = new FakeRevertGateway();
+        await ImportedAsync(coverGo, "1");
+        var logger = new ListLogger();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => CreateRunner(coverGo, logger: logger).RunAsync(new CancellationToken(canceled: true)));
+
+        Assert.Equal("things batch 1 revert stopped: 0 reverted, 0 not found, 0 skipped, 0 failed", Assert.Single(logger.Messages));
+    }
+
+    [Fact]
     public async Task Parallel_batches_delete_every_record_exactly_once()
     {
         var coverGo = new FakeRevertGateway();
@@ -246,10 +260,24 @@ public sealed class RevertRunnerTests
     private async Task<IReadOnlyList<string>> RevertedAsync() =>
         [.. (await _ledger.ReadEntriesAsync("things", CancellationToken)).Where(entry => entry.Result == LedgerResult.Reverted).Select(entry => entry.CoverGoId)];
 
-    private Task RevertAsync(FakeRevertGateway coverGo, bool apply = true) => new RevertRunner(
+    private Task<bool> RevertAsync(FakeRevertGateway coverGo, bool apply = true) => CreateRunner(coverGo, apply).RunAsync(CancellationToken);
+
+    private RevertRunner CreateRunner(FakeRevertGateway coverGo, bool apply = true, ILogger<RevertRunner>? logger = null) => new(
         coverGo,
         _ledger,
         Options.Create(new BatchOptions { BatchSize = 2, RetryAttempts = 2, DelayPeriod = 0 }),
         Options.Create(new RevertOptions { BatchId = 1, Apply = apply }),
-        NullLogger<RevertRunner>.Instance).RunAsync(CancellationToken);
+        logger ?? NullLogger<RevertRunner>.Instance);
+
+    private sealed class ListLogger : ILogger<RevertRunner>
+    {
+        public List<string> Messages { get; } = [];
+
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+
+        public bool IsEnabled(LogLevel logLevel) => true;
+
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter) =>
+            Messages.Add(formatter(state, exception));
+    }
 }

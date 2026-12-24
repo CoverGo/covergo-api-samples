@@ -1,7 +1,7 @@
 namespace CoverGo.Samples.SalesMigration.Application.Reverting;
 
 // Covers the common ways a record can be used, not all of them
-// The sample app assumes that the run is being run on a fresh env with no conflicting work running in parallel
+// Assumes a fresh import: nothing else refers to these records yet and no other import or revert runs in parallel
 public sealed record RevertCandidate(
     string Id,
     bool HasPolicies,

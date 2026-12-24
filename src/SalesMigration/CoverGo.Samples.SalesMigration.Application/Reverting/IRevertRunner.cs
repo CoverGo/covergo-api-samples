@@ -2,5 +2,6 @@ namespace CoverGo.Samples.SalesMigration.Application.Reverting;
 
 public interface IRevertRunner
 {
-    Task RunAsync(CancellationToken cancellationToken);
+    // False when a record failed or could not be found, so the revert is not known to be complete
+    Task<bool> RunAsync(CancellationToken cancellationToken);
 }
