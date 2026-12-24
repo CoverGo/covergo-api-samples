@@ -5,10 +5,11 @@ on:
   push:
     branches: [main]
 
-# A newer push to the same branch makes the run in flight redundant.
+# One run per branch at a time. A newer push waits for the run in flight instead of cancelling it: a cancelled run
+# could leave the records its integration tests created in the CoverGo test tenant.
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 permissions:
   contents: read
@@ -40,5 +41,18 @@ jobs:
         uses: ./.github/actions/build-test
         with:
           base: ${{ github.base_ref }}
-        # The integration tests skip themselves without the CoverGo__* settings, and CI doesn't pass them yet: each run
-        # leaves records behind in a CoverGo test tenant. #24 makes them clean up after themselves and turns them on.
+
+      # The step above has no CoverGo__* settings, so these tests skip themselves there. Here they run on every pull
+      # request, even one that touches no project and so has nothing for nx affected to run. Pull requests from forks and
+      # Dependabot get no secrets, so the tests skip themselves on those.
+      - name: Integration tests
+        # Masking the variables
+        run: |
+          env | sed -nE 's#^CoverGo__[^=]+=https?://([^/:]+).*#\1#p' | tr 'A-Z' 'a-z' | sed 's/^/::add-mask::/'
+          npx nx test CoverGo.Samples.SalesMigration.IntegrationTests
+        env:
+          CoverGo__TokenEndpoint: ${{ secrets.COVERGO_TOKEN_ENDPOINT }}
+          CoverGo__GatewayV1Url: ${{ secrets.COVERGO_GATEWAY_V1_URL }}
+          CoverGo__GatewayV2Url: ${{ secrets.COVERGO_GATEWAY_V2_URL }}
+          CoverGo__ClientId: ${{ secrets.COVERGO_CLIENT_ID }}
+          CoverGo__ClientSecret: ${{ secrets.COVERGO_CLIENT_SECRET }}
