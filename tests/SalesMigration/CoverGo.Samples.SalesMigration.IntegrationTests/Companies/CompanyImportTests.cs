@@ -14,9 +14,12 @@ namespace CoverGo.Samples.SalesMigration.IntegrationTests.Companies;
 
 // Creates synthetic companies in a real tenant, under legacy ids that start with IT-C- and emails at example.com. Each test's
 // imports are reverted when it ends, whether it passed or failed.
+// The ledger file goes to the working directory, which the whole process shares, so the classes in this collection never
+// run at the same time.
+[Collection("Working directory")]
 public sealed class CompanyImportTests : IAsyncDisposable
 {
-    private readonly List<InMemoryLedger> _ledgers = [];
+    private readonly List<string> _ledgers = [];
 
     private static CancellationToken CancellationToken => TestContext.Current.CancellationToken;
 
@@ -58,7 +61,7 @@ public sealed class CompanyImportTests : IAsyncDisposable
 
         var ledger = NewLedger();
         Assert.Equal(new BatchRunnerResult(Skipped: 0, Created: 1, Existing: 1, Failed: 0), await RunImportAsync([existing, created], ledger));
-        var batchId = ledger.LastBatchId;
+        var batchId = await LastBatchIdAsync(ledger);
 
         await RevertAsync(ledger, batchId, apply: false);
         Assert.Equal(legacyIds, (await FindAsync(legacyIds)).Keys.Order());
@@ -84,7 +87,7 @@ public sealed class CompanyImportTests : IAsyncDisposable
         var masterId = Assert.Single((await FindAsync(legacyIds))[legacyIds[0]]);
 
         // Created directly, as someone using the imported company would
-        using var host = BuildHost([], new InMemoryLedger());
+        using var host = BuildHost([]);
         var client = host.Services.GetRequiredService<IGatewayClientV1>();
         var subsidiary = await client.CreateCompany.ExecuteAsync(
             new createCompanyInput { Type = CompanyTypeEnumeration.Customer, RegistrationNumber = $"IT-{runId}-3", Source = "integration-test", Master = masterId },
@@ -93,7 +96,7 @@ public sealed class CompanyImportTests : IAsyncDisposable
 
         try
         {
-            await RevertAsync(ledger, ledger.LastBatchId, apply: true);
+            await RevertAsync(ledger, await LastBatchIdAsync(ledger), apply: true);
             Assert.Equal([legacyIds[0]], (await FindAsync(legacyIds)).Keys);
         }
         finally
@@ -102,7 +105,7 @@ public sealed class CompanyImportTests : IAsyncDisposable
         }
 
         // Without the subsidiary, the same revert can delete the company it kept
-        await RevertAsync(ledger, ledger.LastBatchId, apply: true);
+        await RevertAsync(ledger, await LastBatchIdAsync(ledger), apply: true);
         Assert.Empty(await FindAsync(legacyIds));
     }
 
@@ -111,21 +114,38 @@ public sealed class CompanyImportTests : IAsyncDisposable
         var completed = true;
         foreach (var ledger in _ledgers)
         {
-            foreach (var batchId in ledger.CreatedBatchIds)
+            foreach (var batchId in await CreatedBatchIdsAsync(ledger))
             {
                 completed &= await RevertAsync(ledger, batchId, apply: true);
             }
         }
 
+        // When a revert is incomplete, the folders stay, because their ledgers name the records left in the tenant
         Assert.True(completed);
+
+        Directory.SetCurrentDirectory(AppContext.BaseDirectory);
+        foreach (var ledger in _ledgers)
+        {
+            Directory.Delete(ledger, recursive: true);
+        }
     }
 
-    // Every import uses one of these, so that whatever it created is reverted when the test ends
-    private InMemoryLedger NewLedger()
+    // A folder for the ledger file. Every import uses one of these, so that whatever it created is reverted when the test ends
+    private string NewLedger()
     {
-        var ledger = new InMemoryLedger();
+        var ledger = Directory.CreateTempSubdirectory("covergo-ledger-").FullName;
         _ledgers.Add(ledger);
         return ledger;
+    }
+
+    private static async Task<int> LastBatchIdAsync(string ledger) => (await CreatedBatchIdsAsync(ledger)).Last();
+
+    private static async Task<IReadOnlyList<int>> CreatedBatchIdsAsync(string ledger)
+    {
+        Directory.SetCurrentDirectory(ledger);
+        using var host = BuildHost([]);
+        var entries = await host.Services.GetRequiredService<IMigrationLedger>().ReadEntriesAsync("companies", CancellationToken);
+        return [.. entries.Where(entry => entry.Result == LedgerResult.Created).Select(entry => entry.BatchId).Distinct()];
     }
 
     private static void SkipWithoutTenant()
@@ -147,20 +167,20 @@ public sealed class CompanyImportTests : IAsyncDisposable
 
     private static async Task<IReadOnlyDictionary<string, IReadOnlyList<string>>> FindAsync(IReadOnlyCollection<string> legacyIds)
     {
-        using var host = BuildHost([], new InMemoryLedger());
+        using var host = BuildHost([]);
         return await host.Services.GetRequiredService<ICompanyGateway>().FindIdsByLegacyIdsAsync(legacyIds, CancellationToken);
     }
 
     // The same registration as the runner's Program.cs with --revert
-    private static async Task<bool> RevertAsync(InMemoryLedger ledger, int batchId, bool apply)
+    private static async Task<bool> RevertAsync(string ledger, int batchId, bool apply)
     {
+        Directory.SetCurrentDirectory(ledger);
         var builder = Host.CreateApplicationBuilder(new HostApplicationBuilderSettings { ContentRootPath = AppContext.BaseDirectory });
         builder.Services
             .AddCoverGoAuthentication(builder.Configuration)
             .AddGatewayV1()
             .AddBatchRunner(builder.Configuration)
             .AddCompaniesRevert(batchId, apply);
-        builder.Services.AddSingleton<IMigrationLedger>(ledger);
 
         using var host = builder.Build();
         await host.StartAsync(CancellationToken);
@@ -170,9 +190,10 @@ public sealed class CompanyImportTests : IAsyncDisposable
     }
 
     // What CompanyMigrationRunner does, returning the counts it would log.
-    private static async Task<BatchRunnerResult> RunImportAsync(IReadOnlyList<Company> companies, InMemoryLedger ledger)
+    private static async Task<BatchRunnerResult> RunImportAsync(IReadOnlyList<Company> companies, string ledger)
     {
-        using var host = BuildHost(companies, ledger);
+        Directory.SetCurrentDirectory(ledger);
+        using var host = BuildHost(companies);
         await host.StartAsync(CancellationToken);
         var result = await host.Services.GetRequiredService<IBatchRunner>().RunAsync(
             host.Services.GetRequiredService<ICompanySource>().ReadAsync(CancellationToken),
@@ -183,7 +204,7 @@ public sealed class CompanyImportTests : IAsyncDisposable
     }
 
     // The same registration as the runner's Program.cs, with the source swapped for the synthetic companies.
-    private static IHost BuildHost(IReadOnlyList<Company> companies, InMemoryLedger ledger)
+    private static IHost BuildHost(IReadOnlyList<Company> companies)
     {
         var builder = Host.CreateApplicationBuilder(new HostApplicationBuilderSettings { ContentRootPath = AppContext.BaseDirectory });
         builder.Services
@@ -192,7 +213,6 @@ public sealed class CompanyImportTests : IAsyncDisposable
             .AddBatchRunner(builder.Configuration)
             .AddCompaniesImport(builder.Configuration, filePath: null);
         builder.Services.AddSingleton<ICompanySource>(new ListSource(companies));
-        builder.Services.AddSingleton<IMigrationLedger>(ledger);
         return builder.Build();
     }
 
