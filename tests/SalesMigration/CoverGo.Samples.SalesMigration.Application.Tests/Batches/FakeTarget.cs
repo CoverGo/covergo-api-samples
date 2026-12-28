@@ -86,15 +86,20 @@ internal sealed class FakeTarget : IBatchHandler<string?>
 internal sealed class InMemoryLedger : IMigrationLedger
 {
     private readonly ConcurrentDictionary<string, ConcurrentDictionary<string, string>> _entities = new();
+    private readonly ConcurrentQueue<(string Entity, LedgerEntry Entry)> _written = new();
 
     public ConcurrentDictionary<string, string> EntriesOf(string entity) => _entities.GetOrAdd(entity, _ => new());
 
     public Task WriteAsync(string entity, LedgerEntry entry, CancellationToken cancellationToken)
     {
+        _written.Enqueue((entity, entry));
         EntriesOf(entity)[entry.LegacyId] = entry.CoverGoId;
         return Task.CompletedTask;
     }
 
     public Task<IReadOnlyDictionary<string, string>> ReadAsync(string entity, CancellationToken cancellationToken) =>
         Task.FromResult<IReadOnlyDictionary<string, string>>(new Dictionary<string, string>(EntriesOf(entity)));
+
+    public Task<IReadOnlyList<LedgerEntry>> ReadEntriesAsync(string entity, CancellationToken cancellationToken) =>
+        Task.FromResult<IReadOnlyList<LedgerEntry>>([.. _written.Where(written => written.Entity == entity).Select(written => written.Entry)]);
 }

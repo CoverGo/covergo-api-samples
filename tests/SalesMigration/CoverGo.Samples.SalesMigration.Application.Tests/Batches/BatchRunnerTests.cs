@@ -182,6 +182,30 @@ public sealed class BatchRunnerTests
     }
 
     [Fact]
+    public async Task Every_entry_of_a_run_says_whether_the_run_created_the_record_and_shares_its_batch_id()
+    {
+        _coverGo.Seed("L1");
+
+        await RunAsync("L1", "L2");
+
+        var entries = await _ledger.ReadEntriesAsync(_coverGo.Entity, CancellationToken);
+        Assert.Equal(LedgerResult.Existing, entries.Single(entry => entry.LegacyId == "L1").Result);
+        Assert.Equal(LedgerResult.Created, entries.Single(entry => entry.LegacyId == "L2").Result);
+        Assert.Equal(1, Assert.Single(entries.Select(entry => entry.BatchId).Distinct()));
+    }
+
+    [Fact]
+    public async Task Each_run_takes_the_next_batch_id()
+    {
+        await RunAsync("L1");
+        await RunAsync("L1", "L2");
+
+        var entries = await _ledger.ReadEntriesAsync(_coverGo.Entity, CancellationToken);
+        Assert.Equal(["L1", "L2"], entries.Select(entry => entry.LegacyId));
+        Assert.Equal([1, 2], entries.Select(entry => entry.BatchId));
+    }
+
+    [Fact]
     public async Task Each_entity_has_its_own_mappings()
     {
         _ledger.EntriesOf("other things")["L1"] = "other-1";

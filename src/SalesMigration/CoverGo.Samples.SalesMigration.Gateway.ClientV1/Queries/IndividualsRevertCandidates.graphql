@@ -1,0 +1,34 @@
+query IndividualsRevertCandidates($ids: [String], $limit: Int, $claimsWhere: claimWhereInput) {
+  individuals(where: { id_in: $ids }, limit: $limit) {
+    list {
+      id
+      hasActivePolicy
+      holderOf {
+        id
+      }
+      insuredBy {
+        id
+      }
+      uninsuredBy {
+        id
+      }
+      caseHolderOf {
+        id
+      }
+      relationships {
+        id
+      }
+      associatedLogin {
+        id
+      }
+    }
+  }
+  # The whole filter is one variable: CoverGo ignores a claims filter with a variable inside it and returns every claim
+  claims(where: $claimsWhere) {
+    list {
+      claimant {
+        id
+      }
+    }
+  }
+}

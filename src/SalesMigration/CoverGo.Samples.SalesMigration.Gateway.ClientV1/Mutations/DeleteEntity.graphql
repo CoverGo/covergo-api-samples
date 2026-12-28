@@ -1,0 +1,10 @@
+mutation DeleteEntity($id: String!) {
+  deleteEntity(id: $id) {
+    status
+    errors
+    errors_2 {
+      code
+      message
+    }
+  }
+}
