@@ -104,14 +104,10 @@ public sealed class RevertRunner(
             {
                 reasons = await DeleteAsync(entry.CoverGoId, retry, cancellationToken);
             }
-            catch (DeleteRejectedException)
-            {
-                await ledger.WriteAsync(gateway.Entity, entry with { Result = LedgerResult.Kept }, cancellationToken);
-                throw;
-            }
             catch (Exception) when (!cancellationToken.IsCancellationRequested)
             {
                 // The error doesn't say whether the delete went through, so only a record found again is known to be kept.
+                // That includes a rejection: a failed HTTP answer, such as a 504, comes back looking just like one.
                 // Not retried on purpose: if this lookup fails too, its error is the one logged and the outcome stays unknown.
                 if ((await gateway.FindByIdsAsync([entry.CoverGoId], cancellationToken)).ContainsKey(entry.CoverGoId))
                 {

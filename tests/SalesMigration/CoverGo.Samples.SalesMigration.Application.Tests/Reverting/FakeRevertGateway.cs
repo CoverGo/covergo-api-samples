@@ -18,6 +18,9 @@ internal sealed class FakeRevertGateway : IRevertGateway
     // Ids CoverGo refuses to delete.
     public HashSet<string> Rejected { get; init; } = [];
 
+    // Ids CoverGo deletes while the answer still reads as a rejection, as when a proxy times out.
+    public HashSet<string> DeletedButRejected { get; init; } = [];
+
     // A lookup that includes any of these ids always throws.
     public HashSet<string> BrokenLookups { get; init; } = [];
 
@@ -59,6 +62,11 @@ internal sealed class FakeRevertGateway : IRevertGateway
         }
 
         var deleted = _records.TryRemove(id, out _);
+        if (DeletedButRejected.Contains(id))
+        {
+            return Task.FromResult<IReadOnlyList<string>>(["504 (Gateway Timeout)"]);
+        }
+
         if (_lostResponses.TryRemove(id, out _))
         {
             throw new HttpRequestException("connection reset");

@@ -152,12 +152,25 @@ public sealed class RevertRunnerTests
         Assert.Equal(["2"], await RevertedAsync());
     }
 
+    [Fact]
+    public async Task A_delete_that_went_through_but_read_as_rejected_is_settled_by_the_next_revert()
+    {
+        var coverGo = new FakeRevertGateway { DeletedButRejected = ["1"] };
+        await ImportedAsync(coverGo, "1");
+
+        Assert.False(await RevertAsync(coverGo));
+        Assert.Empty(await RevertedAsync());
+
+        Assert.True(await RevertAsync(coverGo));
+        Assert.Equal(["1"], await RevertedAsync());
+        Assert.Single(coverGo.Deletes);
+    }
+
     // An empty CoverGo in the second revert stands for a client that may no longer read the record
     [Fact]
     public async Task A_record_whose_delete_was_rejected_is_not_marked_reverted_once_it_can_not_be_read()
     {
-        // Even when nothing can be looked up after the rejection
-        var coverGo = new FakeRevertGateway { Rejected = ["1"], LookupsFailAfterDelete = true };
+        var coverGo = new FakeRevertGateway { Rejected = ["1"] };
         await ImportedAsync(coverGo, "1");
 
         await RevertAsync(coverGo);
