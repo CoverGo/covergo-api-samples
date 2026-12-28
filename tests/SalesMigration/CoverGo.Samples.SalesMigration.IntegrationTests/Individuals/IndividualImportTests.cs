@@ -3,6 +3,7 @@ using CoverGo.Samples.SalesMigration.Application.Batching;
 using CoverGo.Samples.SalesMigration.Application.Individuals;
 using CoverGo.Samples.SalesMigration.Application.Reverting;
 using CoverGo.Samples.SalesMigration.Domain.Individuals;
+using CoverGo.Samples.SalesMigration.Gateway.ClientV1;
 using CoverGo.Samples.SalesMigration.Infrastructure;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -12,13 +13,14 @@ using Xunit;
 namespace CoverGo.Samples.SalesMigration.IntegrationTests.Individuals;
 
 // Creates synthetic individuals in a real tenant, under legacy ids that start with IT- and emails at example.com. Each test's
-// imports are reverted when it ends, whether it passed or failed.
+// records are deleted when it ends, whether it passed or failed.
 // The ledger file goes to the working directory, which the whole process shares, so the classes in this collection never
 // run at the same time.
 [Collection("Working directory")]
 public sealed class IndividualImportTests : IAsyncDisposable
 {
     private readonly List<string> _ledgers = [];
+    private readonly List<string> _legacyIds = [];
 
     private static CancellationToken CancellationToken => TestContext.Current.CancellationToken;
 
@@ -40,7 +42,7 @@ public sealed class IndividualImportTests : IAsyncDisposable
         Assert.Equal(new BatchRunnerResult(Skipped: 5, Created: 0, Existing: 0, Failed: 0), await RunImportAsync(individuals, ledger));
         Assert.Equal(new BatchRunnerResult(Skipped: 0, Created: 0, Existing: 5, Failed: 0), await RunImportAsync(individuals, NewLedger()));
 
-        var found = await FindAsync(legacyIds);
+        var found = await FindAsync(legacyIds, CancellationToken);
         Assert.All(legacyIds, legacyId => Assert.Single(found[legacyId]));
     }
 
@@ -63,39 +65,58 @@ public sealed class IndividualImportTests : IAsyncDisposable
         var batchId = await LastBatchIdAsync(ledger);
 
         await RevertAsync(ledger, batchId, apply: false);
-        Assert.Equal(legacyIds, (await FindAsync(legacyIds)).Keys.Order());
+        Assert.Equal(legacyIds, (await FindAsync(legacyIds, CancellationToken)).Keys.Order());
 
         // The second time there is nothing left to revert
         await RevertAsync(ledger, batchId, apply: true);
         await RevertAsync(ledger, batchId, apply: true);
-        Assert.Equal([legacyIds[0]], (await FindAsync(legacyIds)).Keys);
+        Assert.Equal([legacyIds[0]], (await FindAsync(legacyIds, CancellationToken)).Keys);
 
         // The reverted individual can be imported again
         Assert.Equal(new BatchRunnerResult(Skipped: 1, Created: 1, Existing: 0, Failed: 0), await RunImportAsync([existing, created], ledger));
     }
 
+    // Looks the records up instead of reverting the ledgers: a create whose response was lost is in the ledger as existing,
+    // and a revert keeps records that are in use
     public async ValueTask DisposeAsync()
     {
-        var completed = true;
-        foreach (var ledger in _ledgers)
-        {
-            foreach (var batchId in await CreatedBatchIdsAsync(ledger))
-            {
-                completed &= await RevertAsync(ledger, batchId, apply: true);
-            }
-        }
-
-        // When a revert is incomplete, the folders stay, because their ledgers name the records left in the tenant
-        Assert.True(completed);
-
         Directory.SetCurrentDirectory(AppContext.BaseDirectory);
         foreach (var ledger in _ledgers)
         {
             Directory.Delete(ledger, recursive: true);
         }
+
+        if (_legacyIds.Count == 0)
+        {
+            return;
+        }
+
+        // Not the test's token, which is already cancelled when the run is being stopped
+        using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(2));
+        using var host = BuildHost([]);
+        var client = host.Services.GetRequiredService<IGatewayClientV1>();
+        for (var attempt = 1; ; attempt++)
+        {
+            try
+            {
+                foreach (var id in (await FindAsync(_legacyIds, timeout.Token)).Values.SelectMany(ids => ids))
+                {
+                    await client.DeleteEntity.ExecuteAsync(id, timeout.Token);
+                }
+
+                break;
+            }
+            catch (Exception) when (attempt < 3 && !timeout.IsCancellationRequested)
+            {
+                // A lost connection; the next attempt looks up what is left
+            }
+        }
+
+        // Names the records left in the tenant
+        Assert.Empty(await FindAsync(_legacyIds, timeout.Token));
     }
 
-    // A folder for the ledger file. Every import uses one of these, so that whatever it created is reverted when the test ends
+    // A folder for the ledger file, deleted when the test ends
     private string NewLedger()
     {
         var ledger = Directory.CreateTempSubdirectory("covergo-ledger-").FullName;
@@ -121,20 +142,25 @@ public sealed class IndividualImportTests : IAsyncDisposable
             "Set the CoverGo__* environment variables to run against a tenant.");
     }
 
-    private static Individual Synthetic(string runId, int n) => new Individual
+    private Individual Synthetic(string runId, int n)
     {
-        Type = "CUSTOMER",
-        EnglishFirstName = $"Integration{n}",
-        EnglishLastName = "Test",
-        Email = $"it-{runId}-{n}@example.com",
-        Source = "integration-test",
-        Fields = new JsonObject { ["legacyId"] = $"IT-{runId}-{n}" },
-    };
+        var legacyId = $"IT-{runId}-{n}";
+        _legacyIds.Add(legacyId);
+        return new Individual
+        {
+            Type = "CUSTOMER",
+            EnglishFirstName = $"Integration{n}",
+            EnglishLastName = "Test",
+            Email = $"it-{runId}-{n}@example.com",
+            Source = "integration-test",
+            Fields = new JsonObject { ["legacyId"] = legacyId },
+        };
+    }
 
-    private static async Task<IReadOnlyDictionary<string, IReadOnlyList<string>>> FindAsync(IReadOnlyCollection<string> legacyIds)
+    private static async Task<IReadOnlyDictionary<string, IReadOnlyList<string>>> FindAsync(IReadOnlyCollection<string> legacyIds, CancellationToken cancellationToken)
     {
         using var host = BuildHost([]);
-        return await host.Services.GetRequiredService<IIndividualGateway>().FindIdsByLegacyIdsAsync(legacyIds, CancellationToken);
+        return await host.Services.GetRequiredService<IIndividualGateway>().FindIdsByLegacyIdsAsync(legacyIds, cancellationToken);
     }
 
     // The same registration as the runner's Program.cs with --revert

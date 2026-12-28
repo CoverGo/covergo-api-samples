@@ -3,6 +3,7 @@
   "$schema": "../../../node_modules/nx/schemas/project-schema.json",
   "targets": {
     "test": {
+      "cache": false,
       "executor": "nx:run-commands",
       "options": {
         "command": "dotnet test --project {projectRoot} --no-build"
